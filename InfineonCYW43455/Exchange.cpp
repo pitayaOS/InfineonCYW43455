@@ -491,7 +491,7 @@ void Exchange::sayState(Bytes answer, int32_t status)
     _stateDue = _platform.now() + kStateUS;
 }
 
-/// Switches for finding out why the chip may be unable to send on 2.4 GHz (README.md, "Known limits"): what differs from Linux, one by one while macOS runs:
+/// Switches for finding out why the chip may be unable to send on 2.4 GHz (Using.md, "Known limits"): what differs from Linux, one by one while macOS runs:
 /// c, d: it pays no heed to its Bluetooth half, which has the same antenna there (btc_mode 0), or does (1, as in the NVRAM).
 /// e, f: that half has power (BT_ON high, as Linux has it), or not (the line as it was found: macOS finds it low).
 /// s: nothing changes; the log says once more, as before the first search of all, what the chip's firmware tells of its radio (askState).

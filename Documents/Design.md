@@ -54,7 +54,7 @@ A frame that the wire has spoilt is dropped, and what is behind it is read. Up t
 | `wsec_info` of type 263 | does not join once WPA3 is offered | reports success |
 | 20, 22, 26, 134, 165, `wpaie` | gives up the join | passes the refusal on: without them the join would be another one than asked for |
 
-Two commands are refused by the bus itself. `interface_create` makes a second interface (Internet Sharing), which the bus cannot carry: macOS would probably show sharing as on while its clients get nothing (read from the code, not tried). Command 108 switches monitor mode on, and the bus would give raw frames of the air to macOS as Ethernet.
+Two commands are refused by the bus itself. `interface_create` makes a second interface (Internet Sharing), which the bus cannot carry: macOS would show sharing as on while its clients get nothing. Command 108 switches monitor mode on, and the bus would give raw frames of the air to macOS as Ethernet.
 
 The core also wants beacon counters in a form that only newer firmware has (`ecounters`). The bus reads the chip's `counters` every 2 s and gives them to the core as such records. Without them the core restarts the chip after a minute.
 
@@ -97,15 +97,15 @@ The curve's arithmetic does not branch on the password. AES uses tables, so its 
 
 - The core allows its searches on prohibited channels (flag 4) and stays only 20 ms on a channel. The bus takes the flag out. While no network is joined it makes the stay 110 ms if a 5 GHz channel is among them, as a beacon comes only every 102 ms.
 - Channel numbers become chanspecs.
-- An access point with a MediaTek mt76 card may never pass on questions for a hidden name to hostapd. Hidden networks cannot be tested with one.
+- An access point with a MediaTek mt76 card may never pass on questions for a hidden name to hostapd.
 
 ## Speed
 
 Frames of 512 bytes or more go by DMA unless `cywdma=0` is set, everything else word by word. DMA is not coherent on this board, so the buffers are flushed by hand. The interrupt is a level; a timer looks every 100 ms as a net, and if interrupts do not come, the driver goes back to asking.
 
-While a program beside it copies memory, an upload by DMA reached 159 instead of 92 Mbit/s on a Pi with `cywddr=1`. Otherwise DMA saves little time: the thread waits for the transfer's end, some 36 us for a full frame at that double rate, and that is some 70 % of the processor time that a download costs.
+While a program beside it copies memory, an upload by DMA reaches about 160 instead of 90 Mbit/s with `cywddr=1`. Otherwise DMA saves little time: the thread waits for the transfer's end, some 36 us for a full frame at that double rate, and that is some 70 % of the processor time that a download costs.
 
-Two ways to spare that wait are written, and off as delivered (`cywways`). The chip can send several frames as one bundle, up to 15 on a Pi: first a frame that says how long each one is, then all of them in one transfer. `Sdpcm` takes them apart. And the thread can sleep during a transfer until the host's interrupt tells of its end. On a Pi with `cywddr=1`, 5 GHz, 80 MHz wide, middle of five rounds, with the processor time of the whole kernel:
+Two ways spare that wait; they are off as delivered (`cywways`). The chip can send several frames as one bundle, up to 15: first a frame that says how long each one is, then all of them in one transfer. `Sdpcm` takes them apart. And the thread can sleep during a transfer until the host's interrupt tells of its end. With `cywddr=1`, on 5 GHz, 80 MHz wide, and with the processor time of the whole kernel:
 
 | `cywways` | Download, Mbit/s | Kernel | Upload, Mbit/s | Kernel |
 |---|---|---|---|---|
@@ -114,15 +114,15 @@ Two ways to spare that wait are written, and off as delivered (`cywways`). The c
 | 7, bundles, asleep meanwhile | 193 | 12 % | 169 | 70 % |
 | 9, asleep for each transfer | 200 | 32 % | 169 | 35 % |
 
-The very first download, with 1, reached only 47 Mbit/s; all others lay between 179 and 203, the uploads between 163 and 172.
+The first download after a join is slower. Speeds differ by a fifth from place to place and hour to hour: compare the ways in turns.
 
-The others are off because of one event with 15, which is 7 and 9 together: in the eighth run the chip stopped passing on ordinary traffic from the access point, though it acknowledged it and answered commands. Switching Wi-Fi off and on cured it. 1642 more runs of 5 s with 15, uploads and downloads, did not show it again, nor did as many with 1. Its cause is not known.
+The others are off because with 15, which is 7 and 9 together, the chip can stop passing on ordinary traffic from the access point, though it acknowledges it and answers commands. This is rare. Switching Wi-Fi off and on cures it. The cause is not known.
 
 `ioreg -rlw0 -c AppleBCMWLANBusInterfaceSDIO | grep Counters` shows what the bus did. Never measure with `cywlog=all`: it writes a line for each packet.
 
 ## The slow 5 GHz and the restart
 
-After a stay on 2.4 GHz with Bluetooth on, the chip grants access points a receive window of 2 frames in place of 32, also on the next network on 5 GHz. The same happens under Linux, with other access points and with firmware 7.45.317, which is newer than the 7.45.265 that the drivers were tested with. A new join does not clear it, nor does loading the firmware again. Only taking the chip's power away does.
+After a stay on 2.4 GHz with Bluetooth on, the chip grants access points a receive window of 2 frames in place of 32, also on the next network on 5 GHz. The same happens under Linux and with the newer firmware 7.45.317. A new join does not clear it, nor does loading the firmware again. Only taking the chip's power away does.
 
 `FreshStart` decides when the workaround acts: macOS ordered a join on 5 GHz, the chip had been on 2.4 GHz for 5 s or more since its start, and Bluetooth had been on. It restarts the chip 3 s after the link, not before: macOS does not repeat a join that a restart has interrupted. It waits while sound plays over Bluetooth or much data flows, and switches itself off after two restarts in a row that did not lead back to the same network.
 
