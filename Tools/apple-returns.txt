@@ -1,0 +1,44 @@
+# Copyright 2026 Alex Garcia
+# SPDX-License-Identifier: Apache-2.0
+# Return types for Tools/apple-header.py: those of public base classes, which the compiler checks, and of methods that we override or call.
+IOSkywalkPacketQueue::checkForWork bool
+IOSkywalkTxSubmissionQueue::checkForWork bool
+IOSkywalkTxCompletionQueue::checkForWork bool
+IOSkywalkRxCompletionQueue::checkForWork bool
+IOSkywalkRxSubmissionQueue::checkForWork bool
+IO80211WorkSource::checkForWork bool
+AppleBCMWLANSkywalkMulticastQueue::checkForWork bool
+IOSkywalkPacketQueue::getPacketCount unsigned int
+IOSkywalkTxSubmissionQueue::getPacketCount unsigned int
+IOSkywalkTxCompletionQueue::getPacketCount unsigned int
+IOSkywalkRxCompletionQueue::getPacketCount unsigned int
+IOSkywalkRxSubmissionQueue::getPacketCount unsigned int
+AppleBCMWLANSkywalkTxSubmissionQueue::initWithPoolAndQueueInfo bool
+AppleBCMWLANSkywalkTxCompletionQueue::initWithPoolAndQueueInfo bool
+AppleBCMWLANSkywalkRxCompletionQueue::initWithPoolAndQueueInfo bool
+AppleBCMWLANSkywalkRxSubmissionQueue::initWithPoolAndQueueInfo bool
+AppleBCMWLANSkywalkMulticastQueue::initWithInterface bool
+AppleBCMWLANSkywalkPacketPool::initWithName bool
+IOSkywalkPacketBufferPool::allocatePacket IOReturn
+AppleBCMWLANSkywalkPacketPool::newPacketWithDescriptor IOSkywalkPacket *
+IOSkywalkPacketBufferPool::newPacketWithDescriptor IOSkywalkPacket *
+IOSkywalkPacket::initWithPool bool
+IOSkywalkNetworkPacket::initWithPool bool
+IO80211NetworkPacket::initWithPool bool
+IO80211Buffer::getBytesNoCopy void *
+IO80211Buffer::getLength unsigned long
+IO80211Buffer::getCapacity unsigned long
+IO80211BufferPool::getBuffer IO80211Buffer *
+IOSkywalkPacket::getDataVirtualAddress unsigned long long
+IOSkywalkPacket::getDataLength unsigned int
+IOSkywalkPacket::getDataOffset unsigned short
+IOSkywalkPacket::setDataLength IOReturn
+IOSkywalkPacket::setDataOffset IOReturn
+IOSkywalkPacket::setDataOffsetAndLength IOReturn
+IOSkywalkTxCompletionQueue::enqueuePackets IOReturn
+IOSkywalkRxCompletionQueue::enqueuePackets IOReturn
+AppleBCMWLANSkywalkTxSubmissionQueue::dequeuePackets unsigned int
+AppleBCMWLANSkywalkTxCompletionQueue::enqueuePackets unsigned int
+AppleBCMWLANSkywalkRxCompletionQueue::enqueuePackets unsigned int
+IO80211NetworkPacket::prepareWithQueue IOReturn
+IOSkywalkPacket::prepareWithQueue IOReturn

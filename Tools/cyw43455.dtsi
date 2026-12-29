@@ -1,0 +1,11 @@
+// Copyright 2026 Alex Garcia
+// SPDX-License-Identifier: Apache-2.0
+        // The Wi-Fi chip, for InfineonCYW43455.kext. Goes under arm-io. Addresses are physical: two cells, low half first.
+        // Needs BroadcomBCM2712GPIO.kext and its node, which switch the chip and its lines.
+        cyw43455 {
+            name = "cyw43455";
+            compatible = "brcm,bcm43455-sdio";
+            registers = <0x01100000 0x10 0x600 0x0>;    // SDIO host, its configuration block at 0x400
+            interrupts = <0x132 0x1 0x80 0x0>;          // SPI 274, level
+            interrupt-parent = <0x2>;                   // the phandle of the interrupt controller (GIC) in your tree
+        };

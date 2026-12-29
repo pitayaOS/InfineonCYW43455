@@ -1,0 +1,6 @@
+# Apple's binaries, firmware and everything built: local only
+/build/
+.DS_Store
+__pycache__/
+xcuserdata/
+/local.env

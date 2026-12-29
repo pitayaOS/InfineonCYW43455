@@ -1,0 +1,8 @@
+// Copyright 2026 Alex Garcia
+// SPDX-License-Identifier: Apache-2.0
+        // The chip's Bluetooth half, for InfineonCYW43455Bluetooth.kext. Goes under arm-io. The loader adds firmware and local-bd-address (README.md, "Device tree").
+        bluetooth {
+            name = "bluetooth";                         // bluetoothd and BlueTool look for this name
+            compatible = "brcm,bcm43455-bt";
+            transport-encoding = <3>;                   // the serial transport; not 1, see Documents/Design.md
+        };

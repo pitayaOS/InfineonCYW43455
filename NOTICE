@@ -1,0 +1,11 @@
+InfineonCYW43455
+Copyright 2026 Alex Garcia
+
+Register numbers, formats and orders of steps follow Linux's brcmfmac, Copyright
+(c) 2010-2014, 2022 Broadcom Corporation, and OpenBSD's SD/MMC drivers, Copyright
+(c) 2006 Uwe Stuehler, both under the ISC licence. Test numbers are from hostap,
+Copyright (c) 2014-2019 Jouni Malinen, under the BSD licence. CREDITS.md has their
+notices.
+
+The folder Apple/IOSerialFamily is Apple Computer's, Copyright (c) 2000, under
+the Apple Public Source License 1.1.
