@@ -29,7 +29,7 @@
 
 ## The chip's files
 
-They have their own licence and are not included. Raspberry Pi OS has them in `/lib/firmware/brcm`:
+They have their own licence and are not included. Raspberry Pi OS has them in `/lib/firmware/brcm`; some are links there, so copy them with `cp -L`. With [planckBoot](https://github.com/pitayaOS/planckBoot) they go into the root folder of the partition `FIRMWARE`. Without the three Wi-Fi files macOS starts without Wi-Fi, without the patch file it starts without Bluetooth:
 
 | File | For |
 |---|---|
@@ -38,7 +38,7 @@ They have their own licence and are not included. Raspberry Pi OS has them in `/
 
 ## Device tree
 
-`Tools/cyw43455.dtsi` and `Tools/bluetooth.dtsi` are the two nodes; both go under `arm-io`. They need the nodes of `BroadcomBCM2712GPIO.kext` and, for Bluetooth, `BroadcomBCM2712UART.kext`: `gpio.dtsi` and `uarta.dtsi` in the folder `DeviceTree` of [BroadcomBCM2712](https://github.com/pitayaOS/BroadcomBCM2712). The loader has to add these values before the kernel starts; [planckBoot](https://github.com/pitayaOS/planckBoot) does not add them:
+`Tools/cyw43455.dtsi` and `Tools/bluetooth.dtsi` are the two nodes; both go under `arm-io`. They need the nodes of `BroadcomBCM2712GPIO.kext` and, for Bluetooth, `BroadcomBCM2712UART.kext`: `gpio.dtsi` and `uarta.dtsi` in the folder `DeviceTree` of [BroadcomBCM2712](https://github.com/pitayaOS/BroadcomBCM2712). Both are in the trees of [DeviceTrees](https://github.com/pitayaOS/DeviceTrees), and planckBoot fills in these values. Another loader has to do so before the kernel starts:
 
 | Node | Property | |
 |---|---|---|

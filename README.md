@@ -12,9 +12,9 @@ They are not for ordinary Macs. They are loaded as part of the kernel collection
 ## What you need
 
 - a Raspberry Pi 5 with macOS 26.5 and [XNU for the Raspberry Pi 5](https://github.com/pitayaOS/xnu)
-- a loader that hands the kernel the chip's files and addresses in the [device tree](https://github.com/pitayaOS/DeviceTrees), see [Using.md](Using.md#device-tree)
+- [planckBoot](https://github.com/pitayaOS/planckBoot), which starts it and hands the chip's files to the drivers
 - the drivers for the chip's power and its serial line, from [BroadcomBCM2712](https://github.com/pitayaOS/BroadcomBCM2712)
-- the chip's firmware files, which Raspberry Pi OS has
+- the chip's firmware files, which Raspberry Pi OS has; see [Using.md](Using.md#the-chips-files)
 - a Mac with Xcode 27.3 or newer and Apple's Kernel Debug Kit for macOS 26.5
 
 Neither the chip's firmware nor Apple's binaries are in this repository.
