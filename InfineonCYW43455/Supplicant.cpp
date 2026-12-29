@@ -334,6 +334,12 @@ void Supplicant::addressTaken(const uint8_t address[6])
     memcpy(_us, address, 6);
 }
 
+bool Supplicant::ours(const uint8_t source[6]) const
+{
+    static constexpr uint8_t kNone[6] = {};
+    return memcmp(_us, source, 6) == 0 || memcmp(_us, kNone, 6) == 0;
+}
+
 /// One wl_bss_info, from a scan or from the chip's answer: remembers its security by its BSSID.
 void Supplicant::remember(cyw::Bytes info)
 {

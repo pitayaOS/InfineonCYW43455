@@ -204,6 +204,7 @@ TEST(a_second_interface_and_monitor_mode_are_refused_without_the_chip)
     };
     CHECK(refused(appleCommand(bcdc::kGetVar, false, "interface_create", std::vector<uint8_t>(28, 1), 17 + 28))); // as the core asks for it
     CHECK(refused(appleCommand(bcdc::kSetVar, true, "interface_create", std::vector<uint8_t>(28, 1), 0)));
+    CHECK(refused(appleCommand(bcdc::kSetVar, true, "bsscfg:ssid", std::vector<uint8_t>(40, 1), 0))); // and as it does at a firmware like this one
     CHECK(refused(appleCommand(108, true, "", { 1, 0, 0, 0 }, 0)) && refused(appleCommand(108, true, "", { 2, 0, 0, 0 }, 0)));
     CHECK(!refused(appleCommand(108, true, "", { 0, 0, 0, 0 }, 0)) && !stoodIn); // off, and the question whether it is on, still go to the chip
     CHECK(!refused(appleCommand(107, false, "", {}, 4)) && !stoodIn);

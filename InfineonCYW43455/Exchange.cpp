@@ -80,6 +80,14 @@ IOReturn Exchange::transmit(Bytes frame, uint8_t priority)
         _counters.framesUnlinked++;
         return kIOReturnOffline; // lost, as in the air: macOS's queues run on after a link's end, and what the chip does with a packet for nobody is not known
     }
+    if (frame.length >= 12 && !_supplicant.ours(frame.data + 6)) {
+        // Internet Sharing over Wi-Fi: with no second interface, macOS makes this one a member of its bridge, and its address server and router announcements
+        // would reach the network that the computer is a guest in. A bridge that translates addresses (MACNAT, as for virtual machines) gives its frames ours
+        if (_counters.framesForeign++ == 0) {
+            PiError("a frame under another address than the chip's is not sent (Internet Sharing over Wi-Fi?); more of them are only counted");
+        }
+        return kIOReturnNotPermitted;
+    }
     if (_eapolLength != 0 || _starved) {
         return kIOReturnNoResources; // the handshake's first, and a command that waits: packets would take all that the chip allows, for ever
     }

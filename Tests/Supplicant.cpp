@@ -702,7 +702,8 @@ TEST(the_handshakes_answer_waits_for_a_full_chip_and_goes_first)
     bus.step();
     CHECK(bus.port.refused > 0 && !bus.chip.keyed());
     bus.port.closed = false;
-    const uint8_t packet[60] = {};
+    uint8_t packet[60] = {};
+    memcpy(packet + 6, kUs, sizeof(kUs));
     CHECK(bus.exchange.transmit({ packet, sizeof(packet) }) == kIOReturnNoResources); // nothing overtakes it
     bus.step();
     CHECK(bus.chip.keysInstalled() && bus.supplicant.handshakes == 1);

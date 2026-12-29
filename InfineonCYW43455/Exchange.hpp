@@ -91,6 +91,7 @@ public:
         uint64_t framesLate;       ///< sent by the core again later, as the chip took none at that moment
         uint64_t framesLost;       ///< the port failed with them
         uint64_t framesUnlinked;   ///< macOS sent them while there was no link: not given to the chip
+        uint64_t framesForeign;    ///< macOS sent them under another address than ours: not given to the chip
         uint64_t chipStarts;       ///< counted where the chip has its firmware, apart from the next one
         uint64_t countriesSet;     ///< starts of the chip in which it took a country, counted by its own answer: at most once a start
         uint64_t freshStarts;      ///< the chip was given up just after a join on 5 GHz, or as somebody asked for it (FreshStart)

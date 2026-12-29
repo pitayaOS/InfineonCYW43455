@@ -39,6 +39,8 @@ public:
     bool noteCommand(const uint8_t *command, size_t length);
     /// The chip has taken this address for ours.
     void addressTaken(const uint8_t address[6]);
+    /// Whether a frame with this source address is one of ours. Before the chip has an address, every one is.
+    bool ours(const uint8_t source[6]) const;
     /// An event frame on its way to the core.
     void noteEvent(const uint8_t *frame, size_t length);
     /// A data frame (Ethernet) from the chip. True for each of EAPOL's key frames: they never go to macOS, and if

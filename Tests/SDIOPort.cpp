@@ -27,6 +27,13 @@ std::vector<std::string> heard; // variables, by name
 
 const uint8_t kUs[6] = { 0x0a, 0x1b, 0x2c, 0x3d, 0x4e, 0x5f };
 
+/// A packet as macOS gives it: under our address. The driver sends no other.
+Data fromUs(Data packet)
+{
+    memcpy(&packet[6], kUs, sizeof(kUs));
+    return packet;
+}
+
 struct Machine final : cyw::Exchange::Owner {
     Board board;
     std::unique_ptr<cyw::FrameBuffers> buffers = std::make_unique<cyw::FrameBuffers>();
@@ -1145,7 +1152,7 @@ TEST(a_second_error_while_a_frame_to_the_chip_breaks_off_costs_no_more)
             join(machine);
             machine.step(300);
             unsigned arrived = 0;
-            const Data packet(200, 0x55);
+            const Data packet = fromUs(Data(200, 0x55));
             machine.board.chip.onPacket = [&](const Data &p) { arrived += p == packet; };
             machine.board.badWrites = 1;
             machine.board.badByte = { 1, uint8_t(at == 0x06 ? 0 : 1), at, true, reaches };
@@ -1166,7 +1173,7 @@ TEST(the_room_in_a_good_head_counts_even_if_the_rest_is_lost)
     machine.step(300);
     machine.board.chip.onPacket = nullptr;
     machine.board.chip.quiet = true;
-    const Data packet(200, 0x55);
+    const Data packet = fromUs(Data(200, 0x55));
     for (unsigned i = 0; machine.port.room(); i++) {
         CHECK(i < 100);
         OK(machine.port.transmit({ packet.data(), packet.size() }, 0));
@@ -1253,7 +1260,7 @@ TEST(whole_frames_go_by_dma_and_arrive_as_they_were)
     for (const bool direct : { false, true, false, true }) { // at any time
         machine.port.setDirect(direct);
         for (const size_t length : { 60u, 400u, 499u, 512u, 513u, 1000u, 1024u, 1514u }) {
-            Data packet = noise(length);
+            Data packet = fromUs(noise(length));
             packet[20] = uint8_t(length), packet[21] = uint8_t(direct);
             arrived.clear();
             OK(machine.exchange.transmit({ packet.data(), packet.size() }));
@@ -1279,7 +1286,7 @@ TEST(a_transfer_by_dma_that_fails_on_the_wire_is_made_good)
     std::vector<Data> arrived;
     machine.board.chip.onPacket = [&](const Data &p) { arrived.push_back(p); };
     for (int round = 0; round < 3; round++) {
-        const Data packet = noise(1400 + 7 * round), other = noise(1300);
+        const Data packet = fromUs(noise(1400 + 7 * round)), other = fromUs(noise(1300));
         arrived.clear();
         machine.board.badDirects = 1;
         OK(machine.exchange.transmit({ packet.data(), packet.size() }));
@@ -1337,7 +1344,7 @@ TEST(a_spoiled_bundle_costs_only_itself)
             join(machine);
             machine.port.setDirect(direct);
             machine.step(5);
-            Data packet = noise(1400);
+            Data packet = fromUs(noise(1400));
             packet[12] = 0x08, packet[13] = 0;
             machine.packets.clear();
             machine.board.chip.spoil = spoil;
@@ -1365,7 +1372,7 @@ TEST(a_bundle_that_fails_on_the_wire_costs_only_itself)
         join(machine);
         machine.port.setDirect(direct);
         machine.step(5);
-        Data packet = noise(1400);
+        Data packet = fromUs(noise(1400));
         packet[12] = 0x08, packet[13] = 0;
         machine.packets.clear();
         (direct ? machine.board.badDirects : machine.board.badReads) = 1;
@@ -1391,7 +1398,7 @@ TEST(the_way_can_change_while_it_runs)
         machine.port.takeWay(0);
         join(machine);
         CHECK(machine.board.slept == 0);
-        const Data packet = noise(1500);
+        const Data packet = fromUs(noise(1500));
         for (const int way : { 0, 1, 5, 7, 9, 0, 13, 1 }) {
             machine.port.takeWay(way);
             machine.exchange.bundles = (way & 4) != 0 ? 8 : 0;
@@ -1448,7 +1455,7 @@ TEST(without_word_of_the_ends_it_stops_sleeping)
     machine.board.directTakes = 30;
     join(machine);
     machine.board.losesEnds = true;
-    const Data packet = noise(1500);
+    const Data packet = fromUs(noise(1500));
     for (int i = 0; i < 80; i++) {
         machine.board.chip.bring(packet);
     }
@@ -1468,7 +1475,7 @@ TEST(by_hand_and_by_dma_take_turns_for_a_comparison)
     machine.port.setDirect(false);
     machine.port.setTurns(true);
     const uint64_t others = machine.board.directs - machine.port.way(true).transfers;
-    const Data packet = noise(1500);
+    const Data packet = fromUs(noise(1500));
     for (int i = 0; i < 400; i++) { // 40 seconds
         OK(machine.exchange.transmit({ packet.data(), packet.size() }));
         machine.step(100);
@@ -1540,7 +1547,7 @@ TEST(packets_wait_while_the_chip_asks_for_a_pause_and_commands_do_not)
         machine.port.setHeeds(heeds);
         unsigned arrived = 0;
         machine.board.chip.onPacket = [&](const Data &) { arrived++; };
-        const Data packet = noise(1000);
+        const Data packet = fromUs(noise(1000));
         const auto send = [&] { return machine.exchange.transmit({ packet.data(), packet.size() }); };
         const auto say = [&](uint8_t pause) { // any frame brings it
             machine.board.chip.pause = pause;
@@ -1553,7 +1560,7 @@ TEST(packets_wait_while_the_chip_asks_for_a_pause_and_commands_do_not)
         CHECK(machine.port.room() == !heeds);
         CHECK(send() == (heeds ? kIOReturnNoResources : kIOReturnSuccess) && arrived == (heeds ? 1 : 2));
         CHECK(machine.port.sdpcm().turnedAway == (heeds ? 1 : 0));
-        Data keys = noise(113);
+        Data keys = fromUs(noise(113));
         keys[12] = 0x88, keys[13] = 0x8e;
         arrived = 0;
         OK(machine.exchange.transmit({ keys.data(), keys.size() })); // a handshake waits for nothing
@@ -1605,7 +1612,7 @@ TEST(the_double_rate_is_used_only_when_asked_for_and_agreed_to)
                 CHECK(wasLogged("the bus: 1.8 V, 50 MHz, data on one edge; the card's fast modes 03") == (wants && agrees && modes == 3));
                 std::vector<Data> arrived;
                 machine.board.chip.onPacket = [&](const Data &p) { arrived.push_back(p); };
-                const Data packet = noise(1500);
+                const Data packet = fromUs(noise(1500));
                 OK(machine.exchange.transmit({ packet.data(), packet.size() }));
                 CHECK(arrived.size() == 1 && arrived[0] == packet);
                 machine.port.stop(); // 3.3 V again, and then a start as the first
@@ -1673,7 +1680,7 @@ TEST(a_firmware_that_does_not_get_over_the_new_ways_goes_over_the_old_ones)
             join(machine);
             CHECK(wasLogged("once more without both") && !machine.board.low() && !machine.port.doubled());
             const unsigned directs = machine.board.directs;
-            const Data packet = noise(1500);
+            const Data packet = fromUs(noise(1500));
             for (int i = 0; i < 300; i++) { // for longer than a turn
                 OK(machine.exchange.transmit({ packet.data(), packet.size() }));
                 machine.step(50);
@@ -1698,7 +1705,7 @@ TEST(errors_with_the_double_rate_end_it_at_the_next_start)
     join(machine);
     CHECK(machine.port.doubled() && machine.port.doubledErrors() == 0);
     machine.board.badDoubled = true;
-    const Data packet = noise(1500);
+    const Data packet = fromUs(noise(1500));
     for (int i = 0; i < 8; i++) {
         CHECK(machine.exchange.transmit({ packet.data(), packet.size() }) != kIOReturnSuccess);
     }
@@ -1716,7 +1723,7 @@ TEST(without_memory_for_dma_all_goes_by_hand)
     join(machine);
     std::vector<Data> arrived;
     machine.board.chip.onPacket = [&](const Data &p) { arrived.push_back(p); };
-    const Data packet = noise(1500), small = noise(300);
+    const Data packet = fromUs(noise(1500)), small = fromUs(noise(300));
     const uint64_t before = machine.port.way(false).transfers;
     OK(machine.exchange.transmit({ small.data(), small.size() }));
     CHECK(machine.port.way(false).transfers == before && before < 20); // large ones with frames are counted, and no others: the firmware took thousands
@@ -1735,7 +1742,7 @@ TEST(a_count_that_never_falls_does_not_keep_a_frame_back)
     for (int i = 0; i < 3; i++) {
         machine.board.badWrites = 1;
         CHECK(machine.ask(bcdc::kGetVar, false, "ver", {}, 260) == 0 && !machine.lost && machine.board.badWrites == 0);
-        const Data packet(200, 0x55);
+        const Data packet = fromUs(Data(200, 0x55));
         unsigned arrived = 0;
         machine.board.chip.onPacket = [&](const Data &p) { arrived += p == packet; };
         machine.board.badWrites = 1;
@@ -1755,7 +1762,7 @@ TEST(a_frame_that_breaks_off_on_the_wire_is_sent_again)
         machine.board.badWrites = bad;
         CHECK(machine.ask(bcdc::kGetVar, false, "ver", {}, 260) == 0 && !machine.lost);
         machine.board.badWrites = bad;
-        const Data packet(200, 0x55);
+        const Data packet = fromUs(Data(200, 0x55));
         unsigned arrived = 0;
         machine.board.chip.onPacket = [&](const Data &p) { arrived += p == packet; };
         OK(machine.exchange.transmit({ packet.data(), packet.size() }));
@@ -1765,7 +1772,7 @@ TEST(a_frame_that_breaks_off_on_the_wire_is_sent_again)
     Machine machine;
     join(machine);
     machine.board.badWrites = 1000;
-    const Data packet(200, 0x55);
+    const Data packet = fromUs(Data(200, 0x55));
     CHECK(machine.exchange.transmit({ packet.data(), packet.size() }) != kIOReturnSuccess && machine.board.badWrites == 997);
 }
 
@@ -1784,7 +1791,7 @@ TEST(a_packet_keeps_its_class_and_a_handshake_has_none)
         CHECK(arrived.back() == packet); // the packet itself is as before
         return machine.board.chip.priority;
     };
-    const Data small = noise(200), large = noise(1500);
+    const Data small = fromUs(noise(200)), large = fromUs(noise(1500));
     const uint64_t before = machine.exchange.counters().framesClassed;
     for (const uint8_t priority : { 0, 1, 5, 6 }) {
         CHECK(sent(small, priority) == priority && sent(large, priority) == priority);
@@ -2093,7 +2100,7 @@ TEST(a_bus_that_waits_for_room_does_not_wait_for_a_call)
     Kernel kernel;
     kernel.machine.board.chip.queue(1, forged(bcdc::kLink, 0, bcdc::kLinkUp, {}));
     kernel.run(500);
-    const Data packet(200, 0x33);
+    const Data packet = fromUs(Data(200, 0x33));
     IOReturn result = kIOReturnSuccess;
     for (unsigned i = 0; i < 300 && result == kIOReturnSuccess; i++) {
         result = kernel.machine.exchange.transmit({ packet.data(), packet.size() });

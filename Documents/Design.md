@@ -54,7 +54,7 @@ A frame that the wire has spoilt is dropped, and what is behind it is read. Up t
 | `wsec_info` of type 263 | does not join once WPA3 is offered | reports success |
 | 20, 22, 26, 134, 165, `wpaie` | gives up the join | passes the refusal on: without them the join would be another one than asked for |
 
-Two commands are refused by the bus itself. `interface_create` makes a second interface (Internet Sharing), which the bus cannot carry: macOS would show sharing as on while its clients get nothing. Command 108 switches monitor mode on, and the bus would give raw frames of the air to macOS as Ethernet.
+Three commands are refused by the bus itself. `interface_create`, and at a firmware of an older interface version like this one `bsscfg:ssid`, make a second interface (Internet Sharing), which the bus cannot carry. The core does not ask for it unless the device tree's node has `wlan.tethering.enabled`; leave that out. macOS then puts the one interface into the bridge of Internet Sharing, with an address server and router announcements behind it. So the bus drops every frame whose source address is not the chip's (`frames out under another address`); IP and ARP frames of a bridge that translates addresses for this interface (`MACNAT` among the member's flags in `ifconfig`) have the chip's address already. Command 108 switches monitor mode on, and the bus would give raw frames of the air to macOS as Ethernet.
 
 The core also wants beacon counters in a form that only newer firmware has (`ecounters`). The bus reads the chip's `counters` every 2 s and gives them to the core as such records. Without them the core restarts the chip after a minute.
 

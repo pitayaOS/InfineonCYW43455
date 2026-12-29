@@ -222,8 +222,9 @@ size_t commands::StandIns::answer(const void *command, size_t length, void *out,
     if (nameLength == given) {
         return 0;
     }
-    // Internet Sharing's second interface: the bus carries one only, and macOS would show sharing as on while its clients get nothing
-    if (strcmp(data, "interface_create") == 0) {
+    // Internet Sharing's second interface: the bus carries one only. The core asks for it by the first name at a firmware of interface version 5 or more, else by the second; this one says 1.
+    // It asks at all only if the device tree's node has wlan.tethering.enabled
+    if (strcmp(data, "interface_create") == 0 || (header.command == bcdc::kSetVar && strcmp(data, "bsscfg:ssid") == 0)) {
         return refuse();
     }
     unsigned which = 0;

@@ -21,11 +21,11 @@ Neither the chip's firmware nor Apple's binaries are in this repository.
 
 ## Building
 
-In Xcode, build the schemes `InfineonCYW43455` and `InfineonCYW43455Bluetooth`, or:
+Build the schemes `InfineonCYW43455` and `InfineonCYW43455Bluetooth`. These lines put both kexts into `build/xcode/Build/Products/Release`:
 
 ```sh
-xcodebuild -scheme InfineonCYW43455 -derivedDataPath build/xcode build
-xcodebuild -scheme InfineonCYW43455Bluetooth -derivedDataPath build/xcode build
+xcodebuild -scheme InfineonCYW43455 -configuration Release -derivedDataPath build/xcode build
+xcodebuild -scheme InfineonCYW43455Bluetooth -configuration Release -derivedDataPath build/xcode build
 ```
 
 [Using.md](Using.md) has what works and the known limits, the firmware files, the device tree and the boot arguments. [Documents/Design.md](Documents/Design.md) explains how it works inside.

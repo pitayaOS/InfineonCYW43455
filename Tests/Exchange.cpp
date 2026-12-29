@@ -266,14 +266,15 @@ TEST(a_chip_that_starts_anew_gets_the_country_again_before_the_radio_goes_on)
 TEST(what_the_bus_cannot_carry_is_refused_and_the_chip_does_not_hear_of_it)
 {
     Core core;
-    const Raw second = command(bcdc::kGetVar, 1, false, "interface_create", Raw(28, 1), 45), monitor = command(108, 2, true, "", { 1, 0, 0, 0 }), off = command(108, 3, true, "", { 0, 0, 0, 0 });
+    const Raw second = command(bcdc::kGetVar, 1, false, "interface_create", Raw(28, 1), 45), monitor = command(108, 2, true, "", { 1, 0, 0, 0 }), off = command(108, 3, true, "", { 0, 0, 0, 0 }), older = command(bcdc::kSetVar, 4, true, "bsscfg:ssid", Raw(40, 1));
     core.ask(1, second);
     core.ask(2, monitor);
+    core.ask(4, older);
     core.ask(3, off);
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; i < 5; i++) {
         OK(core.exchange.step());
     }
-    CHECK(core.take() == (Heard{ "answer 1 -23", "answer 2 -23" }));
+    CHECK(core.take() == (Heard{ "answer 1 -23", "answer 2 -23", "answer 4 -23" }));
     CHECK(core.chip.commands.size() == 1 && core.chip.commands[0][0] == 108 && core.chip.commands[0][16] == 0);
 }
 
@@ -882,6 +883,33 @@ TEST(a_late_command_leaves_a_line_that_says_where_the_time_went)
         }
         CHECK(logged.size() == 32);
     }
+}
+
+/// Internet Sharing's bridge: its frames are lost, not kept waiting, or macOS's queue would stand still behind them.
+TEST(a_frame_under_another_address_does_not_reach_the_chip)
+{
+    Core core;
+    const auto &now = core.exchange.counters();
+    const Raw address = { 2, 0, 0x5e, 0, 0x53, 1 }, taken = command(bcdc::kSetVar, 1, true, "cur_etheraddr", address);
+    Raw own(60, 0xff);
+    std::copy(address.begin(), address.end(), own.begin() + 6);
+    Raw bridge = own;
+    bridge[11] = 2;
+    const auto sends = [&](const Raw &packet) { return core.exchange.transmit({ packet.data(), packet.size() }); };
+    core.link();
+    OK(sends(bridge)); // the chip has no address yet
+    core.ask(1, taken);
+    OK(core.exchange.step());
+    core.chip.answer();
+    OK(core.exchange.step());
+    CHECK(core.take() == Heard{ "answer 1 0" });
+    OK(sends(own));
+    CHECK(sends(bridge) == kIOReturnNotPermitted && now.framesForeign == 1 && wasLogged("another address than the chip's"));
+    core.chip.full = true;
+    CHECK(sends(own) == kIOReturnNoResources && sends(bridge) == kIOReturnNotPermitted);
+    core.chip.full = false;
+    OK(sends(own));
+    CHECK(core.chip.frames.size() == 3 && now.framesOut == 3 && now.framesForeign == 2 && now.framesLost == 0);
 }
 
 /// macOS's queues run on after a link's end. Linux's network layer sends nothing then, and what the chip does with a packet for nobody is not known.

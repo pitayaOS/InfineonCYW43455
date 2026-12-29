@@ -923,7 +923,7 @@ bool AppleBCMWLANBusInterfaceSDIO::serializeProperties(OSSerialize *out) const
         const char *name;
         uint64_t value;
     } all[] = { { "frames in", now.framesIn }, { "frames in that macOS did not take", _untaken }, { "bytes in", now.bytesIn }, { "frames out", now.framesOut }, { "frames out with a class", now.framesClassed }, { "bytes out", now.bytesOut },
-        { "frames out again later", now.framesLate }, { "frames out lost", now.framesLost }, { "frames out without a link", now.framesUnlinked },
+        { "frames out again later", now.framesLate }, { "frames out lost", now.framesLost }, { "frames out without a link", now.framesUnlinked }, { "frames out under another address", now.framesForeign },
         { "starts of the chip", now.chipStarts }, { "starts with the country set", now.countriesSet },
         { "starts anew on 5 GHz", now.freshStarts }, { "of these, not back", now.freshAway }, { "starts left out", now.freshLeft },
         { "settings kept from the chip", now.heldBack }, { "events", now.events }, { "commands", now.commands },
