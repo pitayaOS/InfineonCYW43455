@@ -38,7 +38,7 @@ They have their own licence and are not included. Raspberry Pi OS has them in `/
 
 ## Device tree
 
-`Tools/cyw43455.dtsi` and `Tools/bluetooth.dtsi` are the two nodes; both go under `arm-io`. They need the nodes of `BroadcomBCM2712GPIO.kext` and, for Bluetooth, `BroadcomBCM2712UART.kext`: `gpio.dtsi` and `uarta.dtsi` in the folder `DeviceTree` of [BroadcomBCM2712](https://github.com/pitayaOS/BroadcomBCM2712). These values are the board's own and must be there when the kernel starts:
+`Tools/cyw43455.dtsi` and `Tools/bluetooth.dtsi` are the two nodes; both go under `arm-io`. They need the nodes of `BroadcomBCM2712GPIO.kext` and, for Bluetooth, `BroadcomBCM2712UART.kext`: `gpio.dtsi` and `uarta.dtsi` in the folder `DeviceTree` of [BroadcomBCM2712](https://github.com/pitayaOS/BroadcomBCM2712). The loader has to add these values before the kernel starts; [planckBoot](https://github.com/pitayaOS/planckBoot) does not add them:
 
 | Node | Property | |
 |---|---|---|
@@ -46,6 +46,8 @@ They have their own licence and are not included. Raspberry Pi OS has them in `/
 | `cyw43455` | `local-mac-address` | The board's Wi-Fi address, 6 bytes |
 | `bluetooth` | `firmware` | Address and size of the patch file |
 | `bluetooth` | `local-bd-address` | The board's Bluetooth address, 6 bytes, the lowest first |
+
+The files may lie anywhere in memory that the kernel does not use. The Raspberry Pi's firmware has both addresses in its own device tree, in the same order of bytes: `local-mac-address` in the node of the alias `wifi0`, `local-bd-address` in that of the alias `bluetooth`. Without its node a driver is not started.
 
 Leave out `chip-model` on a real board: with it a simulated chip answers.
 
