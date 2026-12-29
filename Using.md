@@ -24,7 +24,7 @@
 - **2.4 GHz can be disturbed by the board's other connections.** An NVMe drive at PCIe generation 2 or 3 can stop the chip from sending on 2.4 GHz, and generation 3 on 5 GHz as well. If Wi-Fi does not work beside such a drive, use generation 1. An HDMI signal of 3840x2160 at 60 Hz can disturb 2.4 GHz too.
 - **System Information names another Bluetooth chip.** `bluetoothd` does not know this one, so the driver gives it the number of a similar chip.
 - **A few kinds of network may not work yet:** WPA2 networks that require protected management frames, or that offer only the newer method with SHA-256; and changing between two access points of one network by their signal.
-- **Made for macOS 26.5 (25F71).** The drivers use the inner layout of Apple's classes, which another version may change.
+- **Made for macOS 26.5 (25F71) and 26.7.5 (25G450).** One build runs on both. The drivers use the inner layout of Apple's classes, which another version may change.
 
 ## The chip's files
 
