@@ -696,6 +696,41 @@ bool Exchange::takeCountry(size_t &length)
     return true;
 }
 
+/// Whether many frames go to and fro just now, for Awake::pauses. Called in each step: pause() sees to it that there is one soon enough after the last frame.
+void Exchange::judgeTransfer()
+{
+    if (awake != Awake::pauses) {
+        _transfers = false;
+        return;
+    }
+    const uint64_t now = _platform.now(), moved = _counters.framesIn + _counters.framesOut;
+    const bool pauses = now - _movedAt > kPauseUS;
+    if (moved != _moved) {
+        _moved = moved;
+        _movedAt = now;
+        if (pauses) { // the first after one
+            _transfers = false;
+            _transferAt = now;
+            _transferFrom = moved;
+        }
+    } else if (pauses) {
+        _transfers = false;
+        return;
+    }
+    if (now - _transferAt >= kTransferUS) {
+        _transfers = moved - _transferFrom >= kTransferFrames;
+        _transferAt = now;
+        _transferFrom = moved;
+    }
+}
+
+/// How the chip is to save power now, once macOS has said it
+int32_t Exchange::dozeWish() const
+{
+    const Awake wish = awake;
+    return fresh.gigahertz() != 2 || wish == Awake::no || (wish == Awake::pauses && _transfers) ? _dozeOrder : 0;
+}
+
 /// The next command, if the chip has none. The handshake's come first, then what the core queued.
 IOReturn Exchange::sendNext()
 {
@@ -778,6 +813,22 @@ IOReturn Exchange::sendNext()
     if (!_sharingAsked) {
         _sharingAsked = true;
         return sendOwn(make(bcdc::kGetVar, false, "btc_mode", 0, 16), Flight::heeds);
+    }
+    if (_linked && _dozeOrder != kNoOrder && fresh.gigahertz() != 0) {
+        if (const int32_t wish = dozeWish(); wish != _dozeSet) {
+            _counters.dozeOrders++;
+            _dozeSet = wish; // also if the chip refuses: it is not asked for ever
+            _dozeAsked = false;
+            return sendOwn(make(bcdc::kSetPowerSaving, true, "", uint32_t(wish), 4), Flight::doze);
+        }
+    }
+    if (!_dozeAsked) {
+        _dozeAsked = true;
+        return sendOwn(make(bcdc::kGetPowerSaving, false, "", 0, 4), Flight::dozes);
+    }
+    if (feelsWarmth && _linked && !_warmthRefused && _platform.now() >= _warmthDue) {
+        _warmthDue = _platform.now() + kWarmthUS;
+        return sendOwn(make(bcdc::kGetVar, false, "phy_tempsense", 0, 16), Flight::warmth);
     }
     if (fresh.awaited()) {
         judgeBack();
@@ -1086,6 +1137,10 @@ void Exchange::takeAnswer(Bytes answer)
         _upSaid = true;
         PiBasic("country: set in %u of %u starts of the chip", unsigned(_counters.countriesSet), unsigned(_counters.chipStarts));
     }
+    if (flight == Flight::core && taken && asked.command == bcdc::kSetPowerSaving && asked.length >= 4) {
+        _dozeOrder = _dozeSet = int32_t(load32(_command + sizeof(bcdc::Header)));
+        _dozeAsked = awake == Awake::no; // the counter is to say what holds now
+    }
     if (flight == Flight::core) {
         const size_t length = answer.length < sizeof(_answer) ? answer.length : sizeof(_answer);
         memcpy(_answer, answer.data, length);
@@ -1176,6 +1231,19 @@ void Exchange::takeAnswer(Bytes answer)
     } else if (flight == Flight::heeds && !refused && answer.length >= sizeof(said) + 4) {
         _counters.sharing = load32(answer.data + sizeof(said));
         PiBasic("the chip shares the antenna with Bluetooth by its mode %u", unsigned(_counters.sharing));
+    }
+    if (flight == Flight::doze && refused) {
+        PiError("the chip refuses to save power in the way %d: %d", int(_dozeSet), int(said.status));
+    } else if (flight == Flight::dozes && !refused && answer.length >= sizeof(said) + 4) {
+        _counters.dozes = load32(answer.data + sizeof(said));
+        if (const Awake wish = awake; wish != Awake::pauses || wish != _dozeTold) {
+            _dozeTold = wish;
+            PiBasic("on %u GHz the chip %s now (%u)%s", fresh.gigahertz(), _counters.dozes == 0 ? "stays awake" : "dozes, as macOS orders,", unsigned(_counters.dozes), wish == Awake::pauses ? "; only in the pauses it is to stay awake" : "");
+        }
+    }
+    if (flight == Flight::warmth) {
+        _warmthRefused = refused;
+        _counters.warmth = !refused && answer.length >= sizeof(said) + 4 ? load32(answer.data + sizeof(said)) : kNotAsked;
     }
     if (flight == Flight::burst) {
         takeBurst(answer.from(sizeof(said)), refused ? said.status : 0);
@@ -1433,6 +1501,7 @@ IOReturn Exchange::step(bool called)
     _steppedAt = 0;
     _counters.steps++;
     const uint64_t lastSent = _sentAt;
+    judgeTransfer();
     IOReturn result = sendNext();
     const bool prompted = _sentAt != lastSent; // what the chip says now can be the answer already, before its call gets here
     uint64_t inPort = _platform.now() - begun;
@@ -1474,7 +1543,7 @@ IOReturn Exchange::step(bool called)
             break; // as above; and a handshake goes on at once, in the next step
         }
     }
-    if (_port->lostAnswer() && _flight != Flight::none && (headerOf({ _command, sizeof(_command) }).flags & bcdc::kFlagSet) == 0) {
+    if (_port->lostAnswer() && _flight != Flight::none && ((headerOf({ _command, sizeof(_command) }).flags & bcdc::kFlagSet) == 0 || _flight == Flight::doze)) { // that one sets the same again, and in Awake::pauses it goes out all the time
         _againAt = _platform.now() + kLostUS;
     }
     _full = left || taken == kAtOnce;
@@ -1546,7 +1615,7 @@ uint32_t Exchange::pause()
         // The chip calls. Only what we have to do ourselves needs a time; the rest is a net, should it not call
         const bool ours = soon || _starved || _roomless || (toSend && !flies);
         _steppedAt = ours ? now : 0;
-        return ours ? 1 : flies ? 10 : 100;
+        return ours ? 1 : flies ? 10 : awake == Awake::pauses && _transfers ? 20 : 100; // the end of a transfer is not called
     }
     const bool busy = toSend || flies || soon || now - _activeAt < kActiveUS || trusts();
     _steppedAt = busy ? now : 0;
@@ -1580,7 +1649,12 @@ void Exchange::drop()
     _bundles = 0; // SDIOPort switches them off at each start
     _sharing = -1;
     _sharingAsked = true;
-    _counters.sharing = kNotAsked;
+    _counters.sharing = _counters.dozes = _counters.warmth = kNotAsked;
+    _dozeOrder = _dozeSet = kNoOrder;
+    _dozeAsked = true;
+    _dozeTold = Awake::no;
+    _transfers = _warmthRefused = false;
+    _warmthDue = 0;
     _countryAsked = false; // its firmware is loaded anew
     _restartAskedAt = 0;
     _measured = _searching = _searchOver = false;

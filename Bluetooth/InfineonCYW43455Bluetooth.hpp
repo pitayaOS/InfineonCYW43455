@@ -101,7 +101,7 @@ private:
     IOSerialStreamSync *_stream;
     uint8_t _address[6];         ///< the highest byte first
     OSData *_patches;
-    bool _quick;                 ///< the patches go over at the fast rate (cywbtfast=1), until something fails. Only the thread's
+    bool _quick;                 ///< the patches go over at the fast rate (cywbtfast=0: not), until something fails. Only the thread's
     BluetoothLine *_line;        ///< the real chip, or
     BluetoothModel *_model;      ///< the model
     BluetoothGate *_gate;

@@ -332,6 +332,9 @@ size_t ChipModel::answer(const void *command, size_t length, void *out, size_t r
             } else if (given >= 14 && data[8] == 1) {
                 lookOn(uint16_t(data[12] | data[13] << 8));
             }
+        } else if (header.command == bcdc::kSetPowerSaving && given >= 4) {
+            dozes = cyw::load32(data);
+            dozeSets++;
         } else if (header.command == bcdc::kSetBursts && given >= 4) {
             burstSets++;
             if (knowsBursts) {
@@ -461,6 +464,14 @@ int32_t ChipModel::get(const char *name, uint8_t *value, uint32_t room)
         }
         put32(value, takenIn[_takenInNext]);
         _takenInNext = takenIn[_takenInNext + 1] == ~0u ? 0 : _takenInNext + 1;
+        return 0;
+    }
+    if (strcmp(name, "phy_tempsense") == 0) {
+        warmthAsked++;
+        if (warmth == 0) {
+            return bcdc::kUnsupported;
+        }
+        put32(value, warmth);
         return 0;
     }
     if (strcmp(name, "btc_mode") == 0 || strcmp(name, "intol40") == 0) {
@@ -1370,6 +1381,7 @@ void ChipModel::reset()
     _silentTries = 0;
     _regulatory = _countrySet = _whispers = false;
     bursts = 0;
+    dozes = 0;
     _questions = _thrownAway = 0;
     memset(_eventMask, 0, sizeof(_eventMask));
     memset(&_regulations, 0, sizeof(_regulations));
@@ -1687,6 +1699,11 @@ int32_t ChipModel::getIOCtl(uint32_t command, uint8_t *value, uint32_t room)
         memcpy(value + 16, kCountries, sizeof(kCountries));
         return 0;
     }
+    case bcdc::kGetPowerSaving:
+        if (room >= 4) {
+            put32(value, dozes);
+        }
+        return 0;
     case bcdc::kGetBursts:
         if (room >= 4) {
             put32(value, bursts);

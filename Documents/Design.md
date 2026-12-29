@@ -47,7 +47,7 @@ A frame that the wire has spoilt is dropped, and what is behind it is read. Up t
 | Command | If refused, the core | The bus |
 |---|---|---|
 | `mpc`, `autocountry_default`, `country`, `scan_force_active`, 38 (radio), 47 (regulatory) | ends its start | reports success |
-| `passive_on_restricted`, only with `cywcountry=macos` | does not name macOS's country | reports success |
+| `passive_on_restricted`, unless `cywcountry` is set | does not name macOS's country | reports success |
 | `scan_unassoc_time`, 45 with an empty key | gives up the join | reports success |
 | `txcapload`, `txcapload_status`, `txcapver`, `ccode_pr_2g` | ends its start | answers itself: there is no such table for this chip, whose limits are in its CLM file |
 | `sup_wpa` and its settings | cannot join WPA2 | answers itself: the bus does the handshake |
@@ -79,7 +79,7 @@ In a datastore, an index has the type `'data'`, in a hash store `'hash'`. Images
 
 ## The country
 
-The core gives the chip its own country back at its first start (`autocountry_default`, which becomes `country`), and after each later start the bus sets it again before "up". The country that macOS finds out reaches the bus only if `cap` has the word `cdef`, which `cywcountry=macos` adds. The core then sends `passive_on_restricted`, `country_default`, which the bus answers, and command 84 with the letters, which becomes `country`. While a network is joined the letters wait until it is left, and go out before the next search or join, or at the chip's next start.
+The core gives the chip its own country back at its first start (`autocountry_default`, which becomes `country`), and after each later start the bus sets it again before "up". The country that macOS finds out reaches the bus only if `cap` has the word `cdef`, which the bus adds unless `cywcountry` names two letters or `chip`. The core then sends `passive_on_restricted`, `country_default`, which the bus answers, and command 84 with the letters, which becomes `country`. While a network is joined the letters wait until it is left, and go out before the next search or join, or at the chip's next start.
 
 ## WPA3
 
@@ -103,20 +103,20 @@ The curve's arithmetic does not branch on the password. AES uses tables, so its 
 
 Frames of 512 bytes or more go by DMA unless `cywdma=0` is set, everything else word by word. DMA is not coherent on this board, so the buffers are flushed by hand. The interrupt is a level; a timer looks every 100 ms as a net, and if interrupts do not come, the driver goes back to asking.
 
-While a program beside it copies memory, an upload by DMA reaches about 160 instead of 90 Mbit/s with `cywddr=1`. Otherwise DMA saves little time: the thread waits for the transfer's end, some 36 us for a full frame at that double rate, and that is some 70 % of the processor time that a download costs.
+While a program beside it copies memory, an upload by DMA reaches about 160 instead of 90 Mbit/s. Otherwise DMA saves little time: the thread waits for the transfer's end, some 36 us for a full frame at that double rate, and that is some 70 % of the processor time that a download costs.
 
-Two ways spare that wait; they are off as delivered (`cywways`). The chip can send several frames as one bundle, up to 15: first a frame that says how long each one is, then all of them in one transfer. `Sdpcm` takes them apart. And the thread can sleep during a transfer until the host's interrupt tells of its end. With `cywddr=1`, on 5 GHz, 80 MHz wide, and with the processor time of the whole kernel:
+Two ways spare that wait, and both are used as delivered (`cywways`). The chip can send several frames as one bundle, up to 15: first a frame that says how long each one is, then all of them in one transfer. `Sdpcm` takes them apart. And the thread can sleep during a transfer until the host's interrupt tells of its end. On 5 GHz, 80 MHz wide, and with the processor time of the whole kernel:
 
 | `cywways` | Download, Mbit/s | Kernel | Upload, Mbit/s | Kernel |
 |---|---|---|---|---|
-| 1, the usual way | 197 | 71 % | 171 | 79 % |
+| 1, by DMA alone | 197 | 71 % | 171 | 79 % |
 | 5, bundles | 192 | 60 % | 170 | 70 % |
 | 7, bundles, asleep meanwhile | 193 | 12 % | 169 | 70 % |
 | 9, asleep for each transfer | 200 | 32 % | 169 | 35 % |
 
 The first download after a join is slower. Speeds differ by a fifth from place to place and hour to hour: compare the ways in turns.
 
-The others are off because with 15, which is 7 and 9 together, the chip can stop passing on ordinary traffic from the access point, though it acknowledges it and answers commands. This is rare. Switching Wi-Fi off and on cures it. The cause is not known.
+The usual way is 15, which is 7 and 9 together. If ordinary traffic from the access point stops while other classes and commands go on, look at the access point first: when a block-ack session is renewed it has to say with which number its frames go on. Some client cards that serve as access points say a wrong one, and the chip then takes everything for old until the next join.
 
 `ioreg -rlw0 -c AppleBCMWLANBusInterfaceSDIO | grep Counters` shows what the bus did. Never measure with `cywlog=all`: it writes a line for each packet.
 

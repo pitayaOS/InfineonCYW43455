@@ -97,7 +97,7 @@ bool InfineonCYW43455Bluetooth::start(IOService *provider)
             const bool known = _gate->setKnownChip(value);
             PiBasic("cywbtid=%s: %smacOS is told chip id %u", value, known ? "" : "only 63 or 102 is allowed, ", _gate->knownChip());
         }
-        _quick = PE_parse_boot_arg_str("cywbtfast", value, sizeof(value)) && strcmp(value, "1") == 0;
+        _quick = !(PE_parse_boot_arg_str("cywbtfast", value, sizeof(value)) && strcmp(value, "0") == 0);
     }
     if (ok && provider->getProperty("chip-model") != nullptr) {
         ok = startModel(provider);

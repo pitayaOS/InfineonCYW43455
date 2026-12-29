@@ -2365,3 +2365,59 @@ TEST(a_search_says_how_many_access_points_the_chip_heard)
     search({ 1 }, many); // more than there is room for: no more are counted
     CHECK(said(0, 128)); // the 200 come first and take all 128 places that the driver has
 }
+
+namespace {
+/// The model's open network on channel 6, and macOS's order to doze. The chip runs already.
+void joinLow(Machine &machine)
+{
+    CHECK(machine.ask(bcdc::kSetVar, true, "sup_wpa", { 1, 0, 0, 0 }) == 0);
+    CHECK(machine.ask(bcdc::kSetVar, true, "wpa_auth", { 0, 0, 0, 0 }) == 0);
+    Data scan(8 + 64);
+    scan[4] = 1;
+    CHECK(machine.ask(bcdc::kSetVar, true, "escan", scan) == 0);
+    machine.step(20);
+    CHECK(machine.ask(bcdc::kSetSsid, true, "", ssid(ChipModel::kNetworks[0].name)) == 0);
+    machine.step(1000);
+    CHECK(machine.ask(bcdc::kSetPowerSaving, true, "", { 2, 0, 0, 0 }) == 0);
+    CHECK(machine.exchange.fresh.gigahertz() == 2 && machine.model->dozes == 2);
+}
+} // namespace
+
+/// macOS has the chip wait 200 ms for one more frame before it dozes: the order to stay awake must be there before that, also where nothing calls at a transfer's end.
+TEST(after_a_transfer_the_order_to_stay_awake_comes_in_time)
+{
+    Kernel kernel;
+    joinLow(kernel.machine);
+    kernel.machine.exchange.awake = cyw::Exchange::Awake::pauses;
+    kernel.arm();
+    kernel.run(300);
+    CHECK(kernel.machine.model->dozes == 0);
+    for (int transfer = 0; transfer < 12; transfer++) { // each ends at another moment of the timer's 100 ms
+        for (int i = 0; i < 1200 + 37 * transfer; i++) {
+            kernel.bring();
+            kernel.run(1);
+        }
+        CHECK(kernel.machine.model->dozes == 2);
+        const uint64_t ended = kernel.machine.board.now();
+        while (kernel.machine.model->dozes != 0 && kernel.machine.board.now() - ended < 1000000) {
+            kernel.run(1);
+        }
+        CHECK(kernel.machine.board.now() - ended < 95000);
+        kernel.run(500);
+    }
+}
+
+/// The order about saving power goes out again and again in Awake::pauses. One lost answer must not cost the chip.
+TEST(the_order_to_stay_awake_is_given_again_if_its_answer_is_lost)
+{
+    Machine machine;
+    machine.exchange.bundles = 0;
+    OK(machine.start());
+    joinLow(machine);
+    const auto before = machine.exchange.counters().askedAgain;
+    machine.exchange.awake = cyw::Exchange::Awake::always;
+    machine.board.badAnswers = 1;
+    machine.step(6000);
+    CHECK(!machine.lost && machine.board.badAnswers == 0 && machine.model->dozes == 0 && machine.exchange.counters().dozes == 0);
+    CHECK(machine.exchange.counters().askedAgain == before + 1 && machine.exchange.counters().dozeOrders == 1);
+}

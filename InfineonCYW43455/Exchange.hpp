@@ -101,6 +101,9 @@ public:
         uint64_t commands;         ///< the core's, and the bus's own, that the chip answered
         uint64_t unanswered;       ///< the chip was given up for each
         uint64_t sharing = kNotAsked; ///< btc_mode as the chip said last; kNotAsked before that
+        uint64_t dozes = kNotAsked; ///< how the chip saves power, as it said last: 0 it is awake, 2 it dozes; kNotAsked before that
+        uint64_t dozeOrders;       ///< of the bus's own about that
+        uint64_t warmth = kNotAsked; ///< in degrees Celsius, as the chip said last
         uint64_t askedAgain;       ///< questions whose answer was lost on the wire
         uint64_t steps, idleSteps; ///< looks at the chip, and those that found nothing
         uint64_t roomSteps;        ///< of those, in which the chip said something all the same: mostly that it takes more frames
@@ -122,7 +125,7 @@ public:
     bool offerSAE = false; // the core hears that the chip can do WPA3's password exchange: not before the bus can
     void guardWhereOffered(bool on) { _supplicant.guardsWhereOffered = on; } ///< Supplicant.hpp
     char country[3] = {};  // two letters: the radio's rules, in place of what the chip has by itself
-    bool macCountry = false; // cywcountry=macos: the country that macOS finds out reaches the chip. Two letters win
+    bool macCountry = false; // the country that macOS finds out reaches the chip, as delivered. Two letters in cywcountry win
     /// Whether the chip may send several bundles in one turn on the air, as brcmfmac has it from the start and the core never asks for: without it the upload is half as fast (measured: 77 and 122 Mbit/s). Set each time that the core has switched the
     /// radio on, and read back for the log. `turns`: every kBurstTurnUS the other way, to compare both in the same air.
     enum class Bursts : uint8_t { untouched, on, turns };
@@ -135,6 +138,18 @@ public:
     /// not told. At any time; it goes out once the radio is on, after each start of the chip anew, and the chip is asked what it has then.
     volatile int32_t sharing = -1;
     static constexpr int32_t kMostSharing = 5;
+    /// The chip stays awake on 2.4 GHz. macOS orders it to doze between the access point's beacons (command 86, 2) after each join, on either band; on 2.4 GHz it may then miss an access point
+    /// whose beacons do not come as they should, always while nothing is to be sent or received. macOS's order goes to the chip as it is, and this one behind it as soon as the band is known. On 5 GHz, and without the wish, macOS's order holds. At any time.
+    ///   always  uploads get about a third slower within some minutes
+    ///   pauses  while many frames go to and fro macOS's order holds, as it does not doze then anyway; it is told to stay awake before it can fall asleep after them
+    enum class Awake : int32_t { no, always, pauses };
+    volatile Awake awake = Awake::no;
+    static constexpr uint64_t kPauseUS = 60000;     ///< so long no frame: a pause. macOS has the chip wait 200 ms for one more before it dozes (pm2_sleep_ret)
+    static constexpr uint64_t kTransferUS = 500000; ///< a transfer goes on for so long without a pause, and is judged anew each time
+    static constexpr uint64_t kTransferFrames = 250; ///< with at least so many frames in each of these: a ping each 10 ms and its answers bring 100
+    /// The chip is asked each kWarmthUS how warm it is (phy_tempsense), while a network is joined. At any time.
+    volatile bool feelsWarmth = false;
+    static constexpr uint64_t kWarmthUS = 10000000;
     static constexpr uint32_t kUsualBundles = 8; ///< the firmware's own, which brcmfmac leaves. No limit: up to 15 frames came at once on a Pi
     bool searchTests = false; // a scan for "cywtest-N" changes how the chip asks for networks (commands::searchTest), and the log says for each search and join what was sent
     /// What the bus does at an access point's goodbye. macOS orders the chip to look for another access point (command 53) within 0.1 s after it, and waits up to 2 s for a new link
@@ -168,9 +183,11 @@ private:
         uint32_t number; // for the log, also when `bytes` is gone
         char name[24];
     };
-    enum class Flight : uint8_t { none, core, own, join, exchange, elements, counters, noise, radio, floor, country, named, search, question, state, burst, bundles, heed, heeds, leave, lock, look, sharing, home, again };
+    enum class Flight : uint8_t { none, core, own, join, exchange, elements, counters, noise, radio, floor, country, named, search, question, state, burst, bundles, heed, heeds, doze, dozes, warmth, leave, lock, look, sharing, home, again };
 
     IOReturn sendNext();
+    void judgeTransfer();
+    int32_t dozeWish() const;
     bool followsMac() const { return macCountry && country[0] == 0; }
     bool takeCountry(size_t &length);
     IOReturn sendOwn(size_t length, Flight kind);
@@ -250,6 +267,14 @@ private:
     uint32_t _bundles = 0;         // of `bundles`, what the chip was told last
     int32_t _sharing = -1;         // and of `sharing`; and whether it is to be asked
     bool _sharingAsked = true;
+    static constexpr int32_t kNoOrder = -1;
+    int32_t _dozeOrder = kNoOrder, _dozeSet = kNoOrder; // macOS's last order about saving power that the chip took, and what it was told last, by whomever
+    bool _dozeAsked = true;
+    Awake _dozeTold = Awake::no;   // of which wish the log has the chip's answer: in the pauses it changes all the time
+    uint64_t _movedAt = 0, _transferAt = 0, _moved = 0, _transferFrom = 0; // when the last frame was seen to go or come, since when frames are counted, and how many there had been
+    bool _transfers = false;
+    uint64_t _warmthDue = 0;
+    bool _warmthRefused = false;
     uint64_t _burstAt = 0;         // when, or 0: the radio is not on yet
     char _countrySet[2] = {};      // the last one given to the chip. The core orders it at its first start only: after that the bus gives it, before "up"
     char _countryWaits[2] = {};    // what macOS has named since, while a network is joined; stays over a halt too

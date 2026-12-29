@@ -40,7 +40,7 @@ SYSCTL_INT(_debug, OID_AUTO, cyw43455_log, CTLFLAG_RW | CTLFLAG_KERN | CTLFLAG_L
     "1: a line for each packet, event and command of the CYW43455, so that Wi-Fi hardly moves. 2: only for each command that sets something");
 
 /// How frames cross the bus (SDIOPort::Way), to compare the ways in one start: `sudo sysctl debug.cyw43455_ways=7`. The boot argument cywways sets it for the start.
-static constexpr int kUsualWay = cyw::SDIOPort::byDMA;
+static constexpr int kUsualWay = cyw::SDIOPort::byDMA | cyw::SDIOPort::sleepsLong | cyw::SDIOPort::inBundles | cyw::SDIOPort::sleepsAlways;
 static volatile int gWays = kUsualWay;
 static constexpr int kAllWays = cyw::SDIOPort::byDMA | cyw::SDIOPort::sleepsLong | cyw::SDIOPort::inBundles | cyw::SDIOPort::sleepsAlways;
 /// 0 to 15 in digits; -1: anything else.
@@ -67,6 +67,16 @@ SYSCTL_INT(_debug, OID_AUTO, cyw43455_wmm, CTLFLAG_RW | CTLFLAG_KERN | CTLFLAG_L
 static volatile int gSharing = -1;
 SYSCTL_INT(_debug, OID_AUTO, cyw43455_btc, CTLFLAG_RW | CTLFLAG_KERN | CTLFLAG_LOCKED, const_cast<int *>(&gSharing), 0,
     "the CYW43455's btc_mode: 0: Wi-Fi on 2.4 GHz pays no heed to Bluetooth. 1: as usual. -1: the chip is not told");
+
+/// Whether the chip stays awake on 2.4 GHz (Exchange::awake), to compare in one start. Off as delivered: it dozes as macOS orders.
+static volatile int gAwake = 0;
+SYSCTL_INT(_debug, OID_AUTO, cyw43455_awake, CTLFLAG_RW | CTLFLAG_KERN | CTLFLAG_LOCKED, const_cast<int *>(&gAwake), 0,
+    "1: the CYW43455 stays awake on 2.4 GHz. 2: only while next to nothing is sent. 0: it dozes as macOS orders");
+
+/// Whether the chip is asked each 10 s how warm it is (Exchange::feelsWarmth); among the counters. Off as delivered.
+static volatile int gWarmth = 0;
+SYSCTL_INT(_debug, OID_AUTO, cyw43455_warmth, CTLFLAG_RW | CTLFLAG_KERN | CTLFLAG_LOCKED, const_cast<int *>(&gWarmth), 0,
+    "1: the CYW43455 is asked each 10 s how warm it is. 0: it is not");
 
 static bool bluetoothHasItsDriver();
 
@@ -113,6 +123,8 @@ bool AppleBCMWLANBusInterfaceSDIO::start(IOService *provider)
         sysctl_register_oid(&sysctl__debug_cyw43455_ways);
         sysctl_register_oid(&sysctl__debug_cyw43455_wmm);
         sysctl_register_oid(&sysctl__debug_cyw43455_btc);
+        sysctl_register_oid(&sysctl__debug_cyw43455_awake);
+        sysctl_register_oid(&sysctl__debug_cyw43455_warmth);
         _switched = true;
         publishRestarts(true);
         joinPower(); // before the core comes: it is to hang below us
@@ -176,7 +188,7 @@ bool AppleBCMWLANBusInterfaceSDIO::allocateCommandPath()
         _port.setHeeds(strcmp(test, "1") == 0);
         _port.setHeedTurns(strcmp(test, "turns") == 0);
     }
-    _port.setDoubleRate(PE_parse_boot_arg_str("cywddr", test, sizeof(test)) && strcmp(test, "1") == 0); // changes the lines' voltage: only when asked for
+    _port.setDoubleRate(!(PE_parse_boot_arg_str("cywddr", test, sizeof(test)) && strcmp(test, "0") == 0)); // cywddr=0: one edge and 3.3 V. Without a word the port goes back to that by itself if both edges fail
     // cywsr=1: a start ends with brcmfmac's settings for the chip's sleep (Backplane::allowSleep)
     _port.setEndsLikeLinux(PE_parse_boot_arg_str("cywsr", test, sizeof(test)) && strcmp(test, "1") == 0);
     _port.tellsAll = PE_parse_boot_arg_str("cywlast", test, sizeof(test)) && strcmp(test, "1") == 0; // cywlast=1: when the chip stops, its own log goes to ours. That may name networks: only for tests with a network of one's own
@@ -187,9 +199,10 @@ bool AppleBCMWLANBusInterfaceSDIO::allocateCommandPath()
     if (named && commands::takeCountry(_exchange.country, country)) {
         PiBasic("the country is to be %s", _exchange.country);
     } else {
-        _exchange.macCountry = named && strcmp(country, "macos") == 0;
-        if (named && !_exchange.macCountry) {
-            PiError("cywcountry names no country: it wants two letters, or macos. The chip keeps its own");
+        // Usual: the one that macOS finds out, by the networks around. Until then, and with cywcountry=chip for ever, the chip's own
+        _exchange.macCountry = !named || strcmp(country, "chip") != 0;
+        if (named && _exchange.macCountry && strcmp(country, "macos") != 0) {
+            PiError("cywcountry names no country: it wants two letters, or chip. The radio follows the country that macOS finds out");
         }
     }
     if (PE_parse_boot_arg_str("cywburst", test, sizeof(test))) { // 0: the chip is not told to send several bundles in one turn; turns: every ten seconds the other way
@@ -357,6 +370,13 @@ void AppleBCMWLANBusInterfaceSDIO::reportCompleted()
             _port.takeWay(ways);
             _exchange.bundles = (ways & cyw::SDIOPort::inBundles) != 0 ? cyw::Exchange::kUsualBundles : 0;
         }
+        if (const int awake = gAwake; awake >= 0 && awake <= int(cyw::Exchange::Awake::pauses)) {
+            _exchange.awake = cyw::Exchange::Awake(awake);
+        } else {
+            PiError("debug.cyw43455_awake=%d is refused: only 0 to 2 are known", awake);
+            gAwake = int(_exchange.awake);
+        }
+        _exchange.feelsWarmth = gWarmth != 0;
         if (const int sharing = gSharing; sharing >= -1 && sharing <= cyw::Exchange::kMostSharing) {
             _exchange.sharing = sharing;
         } else {
@@ -720,6 +740,8 @@ void AppleBCMWLANBusInterfaceSDIO::stop(IOService *provider)
         sysctl_unregister_oid(&sysctl__debug_cyw43455_ways);
         sysctl_unregister_oid(&sysctl__debug_cyw43455_wmm);
         sysctl_unregister_oid(&sysctl__debug_cyw43455_btc);
+        sysctl_unregister_oid(&sysctl__debug_cyw43455_awake);
+        sysctl_unregister_oid(&sysctl__debug_cyw43455_warmth);
         _switched = false;
     }
     if (_announcer != nullptr) {
@@ -905,7 +927,8 @@ bool AppleBCMWLANBusInterfaceSDIO::serializeProperties(OSSerialize *out) const
         { "starts of the chip", now.chipStarts }, { "starts with the country set", now.countriesSet },
         { "starts anew on 5 GHz", now.freshStarts }, { "of these, not back", now.freshAway }, { "starts left out", now.freshLeft },
         { "settings kept from the chip", now.heldBack }, { "events", now.events }, { "commands", now.commands },
-        { "commands without an answer", now.unanswered }, { "questions asked again", now.askedAgain }, { "btc_mode as the chip says", now.sharing }, { "looks", now.steps }, { "looks that found nothing", now.idleSteps },
+        { "commands without an answer", now.unanswered }, { "questions asked again", now.askedAgain }, { "btc_mode as the chip says", now.sharing }, { "power saving as the chip says", now.dozes }, { "orders of ours about saving power", now.dozeOrders }, { "degrees Celsius as the chip says", now.warmth },
+        { "looks", now.steps }, { "looks that found nothing", now.idleSteps },
         { "of these, looks that brought room or a signal", now.roomSteps }, { "us without room for a packet", now.roomlessUS }, { "us until new room was used", now.roomUnusedUS },
         { "us with the port", now.portUS }, { "longest look, us", now.longestStepUS }, { "longest answer, us", now.longestAnswerUS },
         { "slowest command", now.slowestCommand }, { "longest gap between looks, us", now.longestGapUS },

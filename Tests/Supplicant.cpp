@@ -4239,6 +4239,132 @@ TEST(a_sleep_takes_the_chip_and_the_core_starts_it_again)
     }
 }
 
+/// macOS orders the chip to doze after each join. With the wish it is told to stay awake behind that, on 2.4 GHz only; without it nobody but macOS says anything about it.
+using Awake = cyw::Exchange::Awake;
+TEST(the_chip_stays_awake_on_2_4_ghz_only_and_only_on_a_wish)
+{
+    Bus bus;
+    bus.board.patience = 300000000;
+    const auto &counters = bus.exchange.counters();
+    const auto doze = [&](uint8_t how) { return bus.command(setIoctl(bcdc::kSetPowerSaving, { how, 0, 0, 0 })); };
+    const auto orders = [&] { // since the last call
+        const unsigned count = bus.chip.dozeSets;
+        bus.chip.dozeSets = 0;
+        return count;
+    };
+    joinLow(bus);
+    orders();
+    CHECK(doze(0) == 0 && doze(0) == 0 && doze(2) == 0); // as macOS does it at a join
+    bus.step(2000);
+    CHECK(orders() == 3 && bus.chip.dozes == 2 && counters.dozes == cyw::Exchange::kNotAsked && bus.exchange.fresh.gigahertz() == 2);
+    bus.exchange.awake = Awake::always;
+    bus.step(50);
+    CHECK(orders() == 1 && bus.chip.dozes == 0 && counters.dozes == 0 && wasLogged("on 2 GHz the chip stays awake now (0)"));
+    CHECK(doze(2) == 0); // macOS hears that it was done, and so it was
+    bus.step(50);
+    CHECK(orders() == 2 && bus.chip.dozes == 0);
+    CHECK(doze(0) == 0); // while macOS wants it awake there is nothing to add
+    bus.step(50);
+    CHECK(orders() == 1 && bus.chip.dozes == 0);
+    CHECK(doze(2) == 0);
+    bus.step(50);
+    orders();
+    bus.exchange.awake = Awake::no; // macOS's own order again
+    bus.step(50);
+    CHECK(orders() == 1 && bus.chip.dozes == 2 && counters.dozes == 2);
+    bus.exchange.awake = Awake::always;
+    bus.step(50);
+    CHECK(bus.chip.dozes == 0);
+    joinAfterStay(bus, 1000, 1, [&] { orders(); }); // to 5 GHz: macOS's order holds
+    CHECK(doze(2) == 0);
+    bus.step(2000);
+    CHECK(orders() >= 1 && bus.chip.dozes == 2 && counters.dozes == 2 && bus.exchange.fresh.gigahertz() == 5);
+    orders();
+    bus.step(5000);
+    CHECK(orders() == 0);
+    joinLow(bus); // and back, before macOS has said anything about it: the chip is awake as soon as the band is known
+    bus.step(2000);
+    CHECK(bus.chip.dozes == 0 && counters.dozes == 0 && bus.exchange.fresh.gigahertz() == 2);
+    bus.exchange.drop();
+    CHECK(counters.dozes == cyw::Exchange::kNotAsked);
+}
+
+/// Awake in the pauses only: during a transfer macOS's order holds, and before the chip can doze after it (200 ms without a frame) it is told to stay awake.
+TEST(the_chip_stays_awake_in_the_pauses_only)
+{
+    logged.clear();
+    Bus bus;
+    bus.board.patience = 300000000;
+    const auto &counters = bus.exchange.counters();
+    joinLow(bus);
+    CHECK(bus.command(setIoctl(bcdc::kSetPowerSaving, { 2, 0, 0, 0 })) == 0);
+    bus.exchange.awake = Awake::pauses;
+    bus.step(1000);
+    CHECK(bus.chip.dozes == 0 && counters.dozes == 0 && counters.dozeOrders == 1 && wasLogged("only in the pauses"));
+    std::vector<uint8_t> packet(200, 0x55);
+    const auto send = [&](unsigned times, unsigned apart) {
+        for (unsigned i = 0; i < times; i++) {
+            OK(bus.exchange.transmit({ packet.data(), packet.size() }));
+            bus.step(apart);
+        }
+    };
+    send(100, 1); // many, but not for long
+    CHECK(bus.chip.dozes == 0 && counters.dozeOrders == 1);
+    bus.step(100);
+    send(1000, 5); // long, but not many: as a ping each 10 ms with its answers
+    CHECK(bus.chip.dozes == 0 && counters.dozeOrders == 1);
+    bus.step(100);
+    send(450, 1); // not for long enough
+    CHECK(bus.chip.dozes == 0 && counters.dozeOrders == 1);
+    send(100, 1); // now it is
+    CHECK(bus.chip.dozes == 2 && counters.dozeOrders == 2 && counters.dozes == 2);
+    for (int i = 0; i < 20; i++) { // short stops within it
+        send(80, 1);
+        bus.step(40);
+    }
+    CHECK(bus.chip.dozes == 2 && counters.dozeOrders == 2);
+    send(30, 40); // it dies away to a trickle
+    CHECK(bus.chip.dozes == 0 && counters.dozeOrders == 3);
+    send(1200, 1);
+    CHECK(bus.chip.dozes == 2 && counters.dozeOrders == 4);
+    bus.step(100);
+    CHECK(bus.chip.dozes == 0 && counters.dozeOrders == 5); // long before the 200 ms are over
+    bus.step(3000);
+    CHECK(counters.dozeOrders == 5 && counters.dozes == 0);
+    send(600, 1);
+    CHECK(bus.chip.dozes == 2);
+    CHECK(bus.command(setIoctl(bcdc::kSetPowerSaving, { 0, 0, 0, 0 })) == 0); // macOS itself wants it awake: then it is, in transfers too
+    send(600, 1);
+    CHECK(bus.chip.dozes == 0);
+    CHECK(bus.command(setIoctl(bcdc::kSetPowerSaving, { 2, 0, 0, 0 })) == 0);
+    bus.step(100);
+    CHECK(bus.chip.dozes == 0);
+    bus.exchange.awake = Awake::no;
+    bus.step(50);
+    CHECK(bus.chip.dozes == 2 && counters.dozes == 2);
+}
+
+TEST(the_chip_is_asked_how_warm_it_is_only_on_a_wish)
+{
+    for (const uint32_t warmth : { 51u, 0u }) {
+        Bus bus;
+        bus.board.patience = 300000000;
+        const auto &counters = bus.exchange.counters();
+        bus.chip.warmth = warmth;
+        joinLow(bus);
+        bus.step(11000);
+        CHECK(bus.chip.warmthAsked == 0 && counters.warmth == cyw::Exchange::kNotAsked);
+        bus.exchange.feelsWarmth = true;
+        bus.step(50);
+        CHECK(counters.warmth == (warmth != 0 ? warmth : cyw::Exchange::kNotAsked));
+        bus.step(20500);
+        CHECK(bus.chip.warmthAsked == (warmth != 0 ? 3 : 1)); // one that does not know it is asked once
+        bus.exchange.feelsWarmth = false;
+        bus.step(20500);
+        CHECK(bus.chip.warmthAsked == (warmth != 0 ? 3 : 1));
+    }
+}
+
 TEST(somebody_may_ask_for_a_restart)
 {
     for (const bool returns : { true, false }) {

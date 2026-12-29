@@ -6,7 +6,7 @@
 |---|---|
 | Open, WPA2 and WPA3 Personal networks on 2.4 and 5 GHz, hidden ones too | Works |
 | Wi-Fi off and on, back on a known network by itself | Works |
-| Speed on a 5 GHz channel 80 MHz wide | About 130 Mbit/s each way; with `cywddr=1` about 140 to 200 down and 160 to 170 up |
+| Speed on a 5 GHz channel 80 MHz wide | About 140 to 200 Mbit/s down and 160 to 170 up |
 | Bluetooth keyboards, Low Energy and Classic | Work |
 | Bluetooth mice, headphones and files | May not work yet |
 | The microphone of a Bluetooth headset | May not work yet |
@@ -15,13 +15,12 @@
 
 ## Known limits
 
-- **2.4 GHz fails for a part of the time, mostly while Bluetooth is on.** The chip then hears nothing from the access point, and nothing that it sends arrives, for 10 to 95 seconds. Afterwards it goes on by itself, or macOS restarts it. With Bluetooth on, expect it several times in half an hour. **Use 5 GHz where you can**: it does not happen there.
 - **5 GHz can be slow after a stay on 2.4 GHz** while Bluetooth is on: downloads about 40 instead of 150 Mbit/s, uploads about 60 instead of 160. This is a fault of the chip's firmware and happens under Linux too. Restarting the chip cures it. The driver can do that by itself; see [Slow 5 GHz after 2.4 GHz](#slow-5-ghz-after-24-ghz).
 - **The first half minute on 5 GHz is slower.** Some 20 seconds after joining, macOS looks for a better access point, and transfers slow down for some seconds.
 - **No AirDrop.** The chip's firmware lacks the protocol (AWDL) that it needs. Sidecar, Continuity Camera and unlocking with an Apple Watch need it too.
 - **No Internet Sharing over Wi-Fi, and no monitor mode.** The driver has one network interface, and sharing needs a second one. It refuses both.
-- **Channels 12 and 13 may be missing.** The chip goes by the rules that its files name. Outside North America, set your country with `cywcountry`.
-- **2.4 GHz is slower while Bluetooth is on.** The chip then takes only 2 frames at a time from the access point instead of 32. Expect about 20 Mbit/s instead of 40. The chip's firmware does this under Linux too.
+- **Channels 12 and 13 may be missing.** The chip goes by the rules that its files name. The driver takes the country that macOS finds out from the networks around; until then, or if that is wrong, name yours with `cywcountry`.
+- **2.4 GHz is slower while Bluetooth is on.** The chip then takes only 2 frames at a time from the access point instead of 32. Downloads get about a quarter slower, and more with some access points. The chip's firmware does this under Linux too, and lifts it at times for some ten minutes.
 - **2.4 GHz can be disturbed by the board's other connections.** An NVMe drive at PCIe generation 2 or 3 can stop the chip from sending on 2.4 GHz, and generation 3 on 5 GHz as well. If Wi-Fi does not work beside such a drive, use generation 1. An HDMI signal of 3840x2160 at 60 Hz can disturb 2.4 GHz too.
 - **System Information names another Bluetooth chip.** `bluetoothd` does not know this one, so the driver gives it the number of a similar chip.
 - **A few kinds of network may not work yet:** WPA2 networks that require protected management frames, or that offer only the newer method with SHA-256; and changing between two access points of one network by their signal.
@@ -29,12 +28,34 @@
 
 ## The chip's files
 
-They have their own licence and are not included. Raspberry Pi OS has them in `/lib/firmware/brcm`; some are links there, so copy them with `cp -L`. With [planckBoot](https://github.com/pitayaOS/planckBoot) they go into the root folder of the partition `FIRMWARE`. Without the three Wi-Fi files macOS starts without Wi-Fi, without the patch file it starts without Bluetooth:
+They have their own licence and are not included. Raspberry Pi offers them, and Raspberry Pi OS has them in `/lib/firmware/brcm`:
 
 | File | For |
 |---|---|
-| `brcmfmac43455-sdio.bin`, `.clm_blob`, `.txt` | Wi-Fi: firmware (use version 7.45.265), radio rules, board settings |
+| `brcmfmac43455-sdio.bin` | Wi-Fi: firmware, version 7.45.265 |
+| `brcmfmac43455-sdio.clm_blob` | Wi-Fi: radio rules |
+| `brcmfmac43455-sdio.txt` | Wi-Fi: board settings |
 | `BCM4345C0.hcd` | Bluetooth: the patch file |
+
+On a Mac, these lines in Terminal fetch Raspberry Pi's two packages and take the four files out of them, into the folder that you are in:
+
+```sh
+pool=https://archive.raspberrypi.com/debian/pool/main
+curl -fO $pool/f/firmware-nonfree/firmware-brcm80211_20260519-1~bpo13+1+rpt4_all.deb
+curl -fO $pool/b/bluez-firmware/bluez-firmware_1.2-13+rpt3_all.deb
+
+tar -xf firmware-brcm80211_*.deb data.tar.xz
+tar -xOf data.tar.xz ./usr/lib/firmware/cypress/cyfmac43455-sdio-standard.bin > brcmfmac43455-sdio.bin
+tar -xOf data.tar.xz ./usr/lib/firmware/cypress/cyfmac43455-sdio.clm_blob > brcmfmac43455-sdio.clm_blob
+tar -xOf data.tar.xz ./usr/lib/firmware/brcm/brcmfmac43455-sdio.txt > brcmfmac43455-sdio.txt
+
+tar -xf bluez-firmware_*.deb data.tar.gz
+tar -xOf data.tar.gz ./usr/lib/firmware/brcm/BCM4345C0.hcd > BCM4345C0.hcd
+```
+
+On a Raspberry Pi with Raspberry Pi OS, copy them with `cp -L`, as some are links there.
+
+With [planckBoot](https://github.com/pitayaOS/planckBoot) the four files go into the root folder of the partition `FIRMWARE`. Without the three for Wi-Fi macOS starts without Wi-Fi, without the patch file it starts without Bluetooth.
 
 ## Device tree
 
@@ -57,15 +78,15 @@ None is needed.
 
 | Argument | |
 |---|---|
-| `cywcountry=US` | The country whose radio rules apply, as two letters. Set yours: otherwise the chip uses its own default. `cywcountry=macos`: the country that macOS finds out by itself; experimental |
+| `cywcountry=US` | The country whose radio rules apply, as two letters, in place of the one that macOS finds out |
 | `cywpmf=1` | Experimental. Protects a WPA2 Personal network's management frames (802.11w) also where the access point only offers it. Without this they are protected where the access point requires it, where it offers it and has only the newer method (SHA-256), and with WPA3 |
-| `cywddr=1` | Data on both edges of the SDIO clock, at 1.8 V, as Linux does it. Faster. If it fails, the driver goes back by itself |
+| `cywddr=0` | Data on one edge of the SDIO clock only, at 3.3 V: about 130 Mbit/s each way. Usually it goes on both edges at 1.8 V, and if that fails, the driver goes back by itself |
 | `cywdma=0` | Large transfers by hand instead of by DMA |
-| `cywways=N` | How frames cross the bus, a sum: 1 by DMA, 2 the processor sleeps while a bundle moves, 4 several frames in one bundle, 8 it sleeps for single frames too. Usual: 1. The others are experimental: 7 and 9 cost much less processor time, but with 15 a connection may stop receiving until Wi-Fi is switched off and on. `sudo sysctl debug.cyw43455_ways=N` changes it at once. The log says which way is taken, and when a value is refused |
+| `cywways=N` | How frames cross the bus, a sum: 1 by DMA, 2 the processor sleeps while a bundle moves, 4 several frames in one bundle, 8 it sleeps for single frames too. Usual: 15, which costs much less processor time than 1. `sudo sysctl debug.cyw43455_ways=N` changes it at once. The log says which way is taken, and when a value is refused |
 | `cywwmm=1` | Experimental. Voice, video and background traffic go out in Wi-Fi's own classes. Usually all packets are in the same one. Voice beside an upload typically comes 3 ms sooner. `sudo sysctl debug.cyw43455_wmm=1` or `=0` changes it at once |
 | `cywbt=0` | Bluetooth stays off: neither driver gives the chip's Bluetooth half power, and macOS has no Bluetooth |
 | `cywbtid=102` | Experimental. Tells macOS another Bluetooth chip id, with which it uses wide-band voice (mSBC, 16 kHz) in calls. macOS then leaves the coding to the chip, and this one may not be able to. If voice is silent or only noise, leave it out |
-| `cywbtfast=1` | Experimental. Bluetooth's patch file goes to the chip at 3,000,000 instead of 115,200 baud. After any failure the slow way is taken until the next start |
+| `cywbtfast=0` | Bluetooth's patch file goes to the chip at 115,200 instead of 3,000,000 baud, as it does after any failure |
 | `cywtest=nosae` | WPA3 is not offered |
 | `cywlog=sets`, `cywlog=all` | More log lines: the settings only, or everything. `all` makes Wi-Fi very slow |
 

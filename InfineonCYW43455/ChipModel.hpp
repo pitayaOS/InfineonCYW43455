@@ -23,7 +23,7 @@
 namespace bcdc {
 
 constexpr uint32_t kGetVar = 262, kSetVar = 263, kGetVersion = 1, kGetRevInfo = 98, kGetBandList = 140, kGetPhyType = 39, kGetCountry = 83;
-constexpr uint32_t kGetBssid = 23, kGetSsid = 25, kSetSsid = 26, kGetChannel = 29, kDisassociate = 52, kReassociate = 53, kGetRssi = 127, kGetPhyNoise = 135, kGetBssInfo = 136;
+constexpr uint32_t kGetBssid = 23, kGetSsid = 25, kSetSsid = 26, kGetChannel = 29, kDisassociate = 52, kReassociate = 53, kGetRssi = 127, kGetPhyNoise = 135, kGetPowerSaving = 85, kSetPowerSaving = 86, kGetBssInfo = 136;
 constexpr uint32_t kDeauthenticate = 201; // the name is ours: a leave with a reason and an address
 constexpr uint32_t kSetUp = 2, kGetBursts = 218, kSetBursts = 219; // bursts: several bundles in one turn on the air
 constexpr uint32_t kSetRadio = 38, kSetKey = 45, kSetRegulatory = 47, kSetCountry = 84, kGetCountryList = 261, kSetMonitor = 108;
@@ -142,6 +142,10 @@ public:
     uint32_t bluetoothTask = 0x15; ///< btc_params 27: 9 while an inquiry of Bluetooth's runs, 0x15 at rest or beside an LE search
     uint32_t dosStatus = 1;   ///< btc_dos_status: 1 or 3, what it means is not known
     uint32_t narrow = 0;      ///< intol40: whether it refuses 40 MHz on 2.4 GHz
+    uint32_t warmth = 0;      ///< in degrees; 0: it does not know phy_tempsense
+    unsigned warmthAsked = 0;
+    uint32_t dozes = 0;       ///< how it saves power: 0 not at all, 2 between the access point's beacons
+    unsigned dozeSets = 0;    ///< and how often it was told
     uint32_t bursts = 0;      ///< whether it sends several bundles in one turn; 0 after its start is a guess
     bool knowsBursts = true;
     unsigned burstSets = 0;
