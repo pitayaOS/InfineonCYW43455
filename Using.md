@@ -8,7 +8,8 @@
 | Wi-Fi off and on, back on a known network by itself | Works |
 | Speed on a 5 GHz channel 80 MHz wide | About 140 to 200 Mbit/s down and 160 to 170 up |
 | Bluetooth keyboards, Low Energy and Classic | Work |
-| Bluetooth mice, headphones and files | May not work yet |
+| Sound over Bluetooth headphones | Works with AirPods, see [below](#known-limits). Others may not work yet |
+| Bluetooth mice and files | May not work yet |
 | The microphone of a Bluetooth headset | May not work yet |
 | Networks with a user name (WPA Enterprise) | May not work yet |
 | Sleep and wake | Does not work: the Pi's kernel cannot sleep |
@@ -22,6 +23,7 @@
 - **Channels 12 and 13 may be missing.** The chip goes by the rules that its files name. The driver takes the country that macOS finds out from the networks around; until then, or if that is wrong, name yours with `cywcountry`.
 - **2.4 GHz is slower while Bluetooth is on.** The chip then takes only 2 frames at a time from the access point instead of 32. Downloads get about a quarter slower, and more with some access points. The chip's firmware does this under Linux too, and lifts it at times for some ten minutes.
 - **2.4 GHz can be disturbed by the board's other connections.** An NVMe drive at PCIe generation 2 or 3 can stop the chip from sending on 2.4 GHz, and generation 3 on 5 GHz as well. If Wi-Fi does not work beside such a drive, use generation 1. An HDMI signal of 3840x2160 at 60 Hz can disturb 2.4 GHz too.
+- **AirPods can stay silent after they connect**, although macOS shows them as connected and as the output. macOS sometimes loses the change to the headphones when they connect for the first time after a start. Disconnect them in the Bluetooth menu and connect them again.
 - **System Information names another Bluetooth chip.** `bluetoothd` does not know this one, so the driver gives it the number of a similar chip.
 - **A few kinds of network may not work yet:** WPA2 networks that require protected management frames, or that offer only the newer method with SHA-256; and changing between two access points of one network by their signal.
 - **Made for macOS 26.5 (25F71) and 26.7.5 (25G450).** One build runs on both. The drivers use the inner layout of Apple's classes, which another version may change.
