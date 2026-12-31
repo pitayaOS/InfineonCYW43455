@@ -219,6 +219,7 @@ private:
     bool _good = false;             // the result
     bool _going = false;            // from the firmware's request to the result
     bool _anew = false;             // begun a second time already
+    bool _givenUp = false;          // the core has ended its join or its link, and has asked for no other since
     uint64_t _waitUntil = 0;        // for an answer to our frame
     uint8_t _peer[6] = {};          // whom the exchange is with
     uint8_t _name[32] = {};

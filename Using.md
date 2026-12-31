@@ -26,7 +26,7 @@
 - **AirPods can stay silent after they connect**, although macOS shows them as connected and as the output. macOS sometimes loses the change to the headphones when they connect for the first time after a start. Disconnect them in the Bluetooth menu and connect them again.
 - **System Information names another Bluetooth chip.** `bluetoothd` does not know this one, so the driver gives it the number of a similar chip.
 - **A few kinds of network may not work yet:** WPA2 networks that require protected management frames, or that offer only the newer method with SHA-256; and changing between two access points of one network by their signal.
-- **Made for macOS 26.5 (25F71) and 26.7.5 (25G450).** One build runs on both. The drivers use the inner layout of Apple's classes, which another version may change.
+- **Made for macOS 26.5 (25F71), 26.7.5 (25G450) and 27.3.1 (26C91).** One build serves all three. On 27.3.1 Wi-Fi works; Bluetooth devices and sound, and changing between two access points of one network, may not work yet there. The drivers use the inner layout of Apple's classes, which another version may change.
 
 ## The chip's files
 

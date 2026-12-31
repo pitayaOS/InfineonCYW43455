@@ -120,13 +120,11 @@ private:
     void counted(cyw::Bytes statistics) override;
     void noted(uint32_t command, bool set, const char *name, int32_t status, bool stoodIn) override;
     void ordered(uint32_t command, const char *name, cyw::Bytes value) override;
-    void logJoinState(const char *when);
     static bool sendFrame(OSObject *bus, const uint8_t *frame, size_t length, uint8_t priority);
     AppleBCMWLANCore *_core = nullptr;
     CCFaultReporter *_faults = nullptr; // both made in start(); the base only points to them
     IO80211FaultReporter *_faultsForCore = nullptr;
     uint64_t _untaken = 0;     // frames that came in and found no packet or no open queue
-    uint32_t _lastJoinState = 0xffffffff;
 
     IO80211WorkQueue *_workQueue = nullptr; // shared with the core, as Apple's PCIe bus does
     InfineonCYW43455Skywalk *_skywalk = nullptr;

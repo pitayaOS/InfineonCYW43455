@@ -1,6 +1,6 @@
 # How the drivers work
 
-For those who want to change them. The numbers and the behaviour of Apple's software are those of macOS 26.5 (25F71), read from the Kernel Debug Kit's binaries. The classes that the drivers build on have the same methods and sizes in macOS 26.7.5 (25G450).
+For those who want to change them. The numbers and the behaviour of Apple's software are those of macOS 26.5 (25F71), read from the Kernel Debug Kit's binaries. The classes that the drivers build on have the same methods and sizes in macOS 26.7.5 (25G450) and 27.3.1 (26C91).
 
 ## Wi-Fi: the parts
 

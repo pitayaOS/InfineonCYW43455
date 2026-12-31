@@ -194,6 +194,9 @@ bool Supplicant::noteCommand(const uint8_t *command, size_t length)
     if (header.command == bcdc::kDisassociate) { // the core gives a join up, or leaves: nobody waits for the exchange's end
         _linkForLogin = false;
         endExchangeSilently();
+        _givenUp = true;
+    } else if (header.command == bcdc::kSetSsid || header.command == bcdc::kReassociate) {
+        _givenUp = false;
     }
     if (header.command == bcdc::kSetWsecPmk) {
         // wsec_pmk_t: the key's length, flags (1: the password itself, for WPA3), the key
@@ -233,7 +236,9 @@ bool Supplicant::noteCommand(const uint8_t *command, size_t length)
         const char *name = reinterpret_cast<const char *>(data);
         const uint8_t *value = data + nameLength + 1;
         const size_t valueLength = given - nameLength - 1;
-        if (strcmp(name, "sup_wpa") == 0 && valueLength >= 4) {
+        if (strcmp(name, "join") == 0 || strcmp(name, "reassoc") == 0) {
+            _givenUp = false;
+        } else if (strcmp(name, "sup_wpa") == 0 && valueLength >= 4) {
             uint32_t on = 0;
             memcpy(&on, value, 4);
             _wanted = on != 0;
@@ -513,7 +518,7 @@ void Supplicant::forget()
     cyw::wipe(_frame, sizeof(_frame));
     _passwordLength = _frameLength = 0;
     _asked = Asked::nothing;
-    _frameWaits = _resultWaits = _going = _protected = _sae = false;
+    _frameWaits = _resultWaits = _going = _givenUp = _protected = _sae = false;
     _allowed = 0;
     memset(_events, 0, sizeof(_events));
 }
@@ -880,6 +885,10 @@ void Supplicant::takeRequest(cyw::Bytes data)
     abandonExchange();
     if (flags >= kAbort && flags <= kDone) {
         say("the chip ends the password exchange", flags);
+        return;
+    }
+    if (_givenUp) { // asked before the chip heard of the end, such as when Wi-Fi is switched off within a join: the firmware stops at a frame for it
+        say("the chip asks for a password exchange that macOS has given up: not begun");
         return;
     }
     memcpy(_peer, data.data + 2, sizeof(_peer));

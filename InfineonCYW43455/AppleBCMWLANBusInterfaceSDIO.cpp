@@ -397,7 +397,6 @@ void AppleBCMWLANBusInterfaceSDIO::reportCompleted()
     if (_answers->getSize() != 0 || _events->getSize() != 0) {
         RxIODescriptor received = getRxDescriptor();
         enqueueRxIOs(received);
-        logJoinState("after answers and events");
     }
     // Packets sent go back to macOS
     if (_skywalk != nullptr) {
@@ -539,29 +538,6 @@ bool AppleBCMWLANBusInterfaceSDIO::sendFrame(OSObject *object, const uint8_t *fr
     }
     bus->_completions->signal(); // the packet goes back to macOS
     return true;                 // with any other error it is lost, as in the air
-}
-
-/// With cywlog=all: the core's join adapter's state, which decides whether the system hears "connect complete" (Documents/Design.md):
-/// at +1 a join waits for it, at +4 it was sent, at +5 SET_SSID asks for the BSS again, at +640 the join's status (0xffff: none yet).
-/// Read from the core's instance variables (AppleBCMWLANCore +296, its join adapter at +5448, the adapter's state at +16), macOS 26.5 only.
-void AppleBCMWLANBusInterfaceSDIO::logJoinState(const char *when)
-{
-    if (!gJournal.everything() || _core == nullptr) {
-        return;
-    }
-    const uint8_t *ivars = *reinterpret_cast<uint8_t *const *>(reinterpret_cast<const uint8_t *>(_core) + 296);
-    const uint8_t *adapter = ivars != nullptr ? *reinterpret_cast<uint8_t *const *>(ivars + 5448) : nullptr;
-    const uint8_t *state = adapter != nullptr ? *reinterpret_cast<uint8_t *const *>(adapter + 16) : nullptr;
-    if (state != nullptr) {
-        uint16_t status;
-        memcpy(&status, state + 640, 2);
-        const uint32_t now = uint32_t(state[1] & 1) | uint32_t(state[4] & 1) << 1 | uint32_t(state[5] & 1) << 2 | uint32_t(status) << 8;
-        if (now == _lastJoinState) {
-            return; // only changes: it is read after every answer
-        }
-        _lastJoinState = now;
-        PiDetail("join state %s: waits %u, sent %u, again %u, status %#x", when, state[1] & 1, state[4] & 1, state[5] & 1, status);
-    }
 }
 
 /// An event for the core, into its event queue.

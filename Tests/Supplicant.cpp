@@ -2326,6 +2326,51 @@ TEST(an_exchange_ends_when_the_core_gives_the_join_up)
     CHECK(works(bus, 2));
 }
 
+/// Seen in QEMU: Wi-Fi was switched off within a join with WPA3. The chip's request for the password exchange was on its way already, and came after the end.
+TEST(a_request_that_comes_after_the_joins_end_begins_no_exchange)
+{
+    for (const bool beforeTheAnswer : { false, true }) { // read behind the answer to the end, or before it as on the real chip
+        logged.clear();
+        Bus bus;
+        scanFor(bus);
+        bus.command(setVar("sup_wpa", { 1, 0, 0, 0 }));
+        bus.command(setVar("wpa_auth", { 0, 0, 4, 0 }));
+        bus.command(setIoctl(bcdc::kSetWsecPmk, password(ChipModel::kProtectedPassphrase)));
+        const std::string name = ChipModel::kNetworks[2].name;
+        std::vector<uint8_t> ssid(4 + 32, 0);
+        ssid[0] = uint8_t(name.size());
+        memcpy(&ssid[4], name.data(), name.size());
+        bus.port.sent.clear();
+        bus.command(setIoctl(bcdc::kSetSsid, ssid)); // answered, and the request is not read yet
+        bus.port.eventsFirst = beforeTheAnswer;
+        bus.command(setIoctl(bcdc::kDisassociate, { 0, 0, 0, 0 }));
+        bus.port.eventsFirst = false;
+        bus.step(5000);
+        const std::vector<std::string> sent = namesOf(bus.port);
+        CHECK(wasLogged("macOS has given up") && std::count(sent.begin(), sent.end(), "mgmt_frame") == 0 && std::count(sent.begin(), sent.end(), "auth_status") == 0);
+        CHECK(bus.chip.lateFrames == 0 && !bus.chip.fails && !wasLogged("does not work any more"));
+        joinNumber(bus, 2);
+        CHECK(works(bus, 2));
+    }
+}
+
+/// Whatever macOS orders after an end, a join, a new association or a roam: the chip's next request is a wanted one.
+TEST(after_the_joins_end_each_new_order_lets_a_request_begin)
+{
+    const std::vector<uint8_t> end = setIoctl(bcdc::kDisassociate, { 0, 0, 0, 0 });
+    for (const std::vector<uint8_t> &order : { setIoctl(bcdc::kSetSsid, std::vector<uint8_t>(36)), setIoctl(bcdc::kReassociate, std::vector<uint8_t>(6)), setVar("join", std::vector<uint8_t>(70)),
+             setVar("reassoc", std::vector<uint8_t>(6)) }) {
+        Alone us;
+        us.supplicant.noteCommand(end.data(), end.size());
+        us.request();
+        CHECK(us.next().first.empty());
+        us.supplicant.noteCommand(order.data(), order.size());
+        CHECK(us.next().first.empty()); // the old request is not kept
+        us.request();
+        CHECK(us.next().first == "#29" && us.next().first == "mgmt_frame");
+    }
+}
+
 TEST(an_exchange_for_roaming_that_fails_leaves_the_link_alone)
 {
     Bus bus;
