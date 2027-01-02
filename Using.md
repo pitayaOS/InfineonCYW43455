@@ -12,7 +12,8 @@
 | Bluetooth mice and files | May not work yet |
 | The microphone of a Bluetooth headset | May not work yet |
 | Networks with a user name (WPA Enterprise) | May not work yet |
-| Sleep and wake | Does not work: the Pi's kernel cannot sleep |
+| Sleep and wake, with a kernel that can sleep | Works. Wi-Fi goes off in sleep and joins its network again by itself |
+| Waking the Pi with a Bluetooth keyboard or mouse | May not work yet, see [below](#known-limits) |
 
 ## Known limits
 
@@ -24,6 +25,7 @@
 - **2.4 GHz is slower while Bluetooth is on.** The chip then takes only 2 frames at a time from the access point instead of 32. Downloads get about a quarter slower, and more with some access points. The chip's firmware does this under Linux too, and lifts it at times for some ten minutes.
 - **2.4 GHz can be disturbed by the board's other connections.** An NVMe drive at PCIe generation 2 or 3 can stop the chip from sending on 2.4 GHz, and generation 3 on 5 GHz as well. If Wi-Fi does not work beside such a drive, use generation 1. An HDMI signal of 3840x2160 at 60 Hz can disturb 2.4 GHz too.
 - **AirPods can stay silent after they connect**, although macOS shows them as connected and as the output. macOS sometimes loses the change to the headphones when they connect for the first time after a start. Disconnect them in the Bluetooth menu and connect them again.
+- **Waking with a Bluetooth keyboard or mouse** needs BroadcomBCM2712UART 1.0.0d5 or newer and a kernel that asks the drivers in sleep (`bcm2712-wake-check`). Without them Bluetooth is off in sleep, and its devices connect again after the wake. The key that wakes the Pi is not typed, nor is what follows within the first moment.
 - **System Information names another Bluetooth chip.** `bluetoothd` does not know this one, so the driver gives it the number of a similar chip.
 - **A few kinds of network may not work yet:** WPA2 networks that require protected management frames, or that offer only the newer method with SHA-256; and changing between two access points of one network by their signal.
 - **Made for macOS 26.5 (25F71), 26.7.5 (25G450) and 27.3.1 (26C91).** One build serves all three. On 27.3.1 Wi-Fi works; Bluetooth devices and sound, and changing between two access points of one network, may not work yet there. The drivers use the inner layout of Apple's classes, which another version may change.
@@ -88,6 +90,7 @@ None is needed.
 | `cywwmm=1` | Experimental. Voice, video and background traffic go out in Wi-Fi's own classes. Usually all packets are in the same one. Voice beside an upload typically comes 3 ms sooner. `sudo sysctl debug.cyw43455_wmm=1` or `=0` changes it at once |
 | `cywbt=0` | Bluetooth stays off: neither driver gives the chip's Bluetooth half power, and macOS has no Bluetooth |
 | `cywbtid=102` | Experimental. Tells macOS another Bluetooth chip id, with which it uses wide-band voice (mSBC, 16 kHz) in calls. macOS then leaves the coding to the chip, and this one may not be able to. If voice is silent or only noise, leave it out |
+| `cywbtwake=0` | Bluetooth keyboards and mice do not wake the Pi from sleep; the Bluetooth half is switched off for it |
 | `cywbtfast=0` | Bluetooth's patch file goes to the chip at 115,200 instead of 3,000,000 baud, as it does after any failure |
 | `cywtest=nosae` | WPA3 is not offered |
 | `cywlog=sets`, `cywlog=all` | More log lines: the settings only, or everything. `all` makes Wi-Fi very slow |

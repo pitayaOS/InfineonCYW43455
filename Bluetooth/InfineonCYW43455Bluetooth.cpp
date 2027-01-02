@@ -10,6 +10,8 @@
 
 #include <IOKit/IOLib.h>
 #include <IOKit/IOMemoryDescriptor.h>
+#include <IOKit/IOPlatformExpert.h>
+#include <IOKit/pwr_mgt/RootDomain.h>
 #include <kern/thread.h>
 #include <libkern/crc.h>
 #include <pexpert/pexpert.h>
@@ -38,6 +40,7 @@ constexpr uint32_t kLook = 500;                              ///< ms, between tw
 constexpr uint64_t kMostPatches = 256 << 10;
 constexpr int kStarts = 3;
 constexpr uint32_t kBetweenStarts = 1000;                    ///< ms
+constexpr uint32_t kSettle = 200;                            ///< ms, for the last bytes before a sleep
 
 const char *text(BluetoothStart::Result result)
 {
@@ -68,6 +71,16 @@ struct ModelLine {
     uint32_t give(uint8_t *out, uint32_t room) { return uint32_t(model.give(out, room)); }
     UARTState state() const { return {}; }
     bool failed() const { return false; }
+};
+
+/// The real line. While the computer sleeps nobody but wakeCheck() takes anything from it; what that has taken comes first afterwards.
+struct WokenLine {
+    BluetoothLine &line;
+    BluetoothWake &wake;
+    bool looksIn;
+    uint32_t give(uint8_t *out, uint32_t room) { return looksIn ? 0 : wake.stored() != 0 ? uint32_t(wake.give(out, room)) : line.give(out, room); }
+    UARTState state() { return line.state(); }
+    bool failed() const { return line.failed(); }
 };
 
 } // namespace
@@ -210,7 +223,7 @@ bool InfineonCYW43455Bluetooth::publish()
     return true;
 }
 
-// MARK: - The sleep of the whole computer (Documents/Design.md): BT_ON goes low, and after it the chip starts from nothing
+// MARK: - The sleep of the whole computer (Documents/Design.md). The chip stays on and listens; or, where that is not possible, BT_ON goes low, and it starts from nothing afterwards
 
 void InfineonCYW43455Bluetooth::joinPower()
 {
@@ -224,6 +237,91 @@ void InfineonCYW43455Bluetooth::joinPower()
     } else {
         PiError("macOS does not take the chip into its order of a sleep");
     }
+    char wish[8] = {};
+    if (_powered && _line != nullptr && !(PE_parse_boot_arg_str("cywbtwake", wish, sizeof(wish)) && strcmp(wish, "0") == 0)) {
+        const IOReturn ret = setWakeCheck(true);
+        _wakes = ret == kIOReturnSuccess;
+        PiDetail("keyboards and mice %s the computer from its sleep: %x", _wakes ? "wake" : "do not wake", ret); // a kernel without sleep does not know the call
+    }
+}
+
+IOReturn InfineonCYW43455Bluetooth::setWakeCheck(bool on)
+{
+    IOService *const kernel = getPlatform(); // IOPlatformExpert hides the call that takes a name
+    return kernel->callPlatformFunction("bcm2712-wake-check", false, reinterpret_cast<void *>(&wakeCheck), this, reinterpret_cast<void *>(uintptr_t(on)),
+        const_cast<char *>("Bluetooth"));
+}
+
+/// In the sleep, every 30 ms, on the first core with interrupts off, while all else stands still: no lock, no log, no memory but our own.
+UInt32 InfineonCYW43455Bluetooth::wakeCheck(void *self)
+{
+    InfineonCYW43455Bluetooth *me = static_cast<InfineonCYW43455Bluetooth *>(self);
+    if (!me->_looksIn) {
+        return 0;
+    }
+    uint8_t part[BluetoothLine::kLook];
+    BluetoothWake &wake = me->_gate->wake();
+    const uint32_t count = wake.full() ? 0 : me->_line->look(part);
+    return UInt32(wake.heard(part, count));
+}
+
+/// The thread, as the computer falls asleep: macOS has told the chip already what may still come, and its programs stand still. true: from now on only wakeCheck() takes what the
+/// chip says. It must begin with a packet, and nothing may be on its way to the chip.
+bool InfineonCYW43455Bluetooth::listen()
+{
+    for (uint32_t waited = 0; _wakes && _chip == Chip::ready && (_state & kAcquired) != 0 && waited < kSettle; waited++) {
+        refresh();
+        if (_gate->failed()) {
+            break;
+        }
+        if (sending() == 0 && !_gate->begun() && _gate->wake().stored() == 0) {
+            if (!_line->quiet(true)) {
+                PiDetail("the UART does not become quiet, or its kext does not know how");
+                break;
+            }
+            pump(); // what came before it was quiet
+            if (!_gate->failed() && !_gate->begun() && sending() == 0) {
+                _gate->wake().begin(_gate->personWaits(uptime()) ? BluetoothWake::Who::person : BluetoothWake::Who::nobody);
+                _looksIn = true;
+                return true;
+            }
+            _line->quiet(false);
+        }
+        IOLockUnlock(_lock);
+        IOSleep(1);
+        IOLockLock(_lock);
+    }
+    return false;
+}
+
+/// The thread, after the wake: what the chip has said meanwhile goes to macOS first, then what the UART has. After a hibernation the chip and the UART have been without power.
+void InfineonCYW43455Bluetooth::listenNoMore()
+{
+    BluetoothWake &wake = _gate->wake();
+    OSObject *property = getPMRootDomain()->copyProperty("IOHibernateState");
+    OSData *data = OSDynamicCast(OSData, property);
+    const bool lost = data != nullptr && data->getLength() == 4 && *static_cast<const uint32_t *>(data->getBytesNoCopy()) == 2;
+    OSSafeReleaseNULL(property);
+    _looksIn = false;
+    const BluetoothWake::Who who = wake.who();
+    _wokeUp += who == BluetoothWake::Who::person;
+    PiBasic("the computer is awake%s; the chip stayed on with %u keyboards and mice, %zu bytes wait in %u packets, %u of advertising thrown away",
+        who == BluetoothWake::Who::person ? ", by a keyboard or mouse" : who == BluetoothWake::Who::macOS ? ", for something that macOS has to see to" : "", wake.devices(),
+        wake.stored(), wake.packets(), wake.advertising());
+    if (lost || !_line->quiet(false)) {
+        PiBasic("the chip was without power: it is started anew");
+        wake.drop();
+        _chip = Chip::asleep; // from here on as after any loss
+        fault();
+        refresh();
+        IOLockUnlock(_lock);
+        _line->close();
+        IOLockLock(_lock);
+        return;
+    }
+    _chip = Chip::ready;
+    refresh();
+    IOLockWakeup(_lock, &_state, false); // who waits for the port
 }
 
 /// On a thread of IOKit's that may wait. Off: until the thread has taken the power; a start of the chip that is under way ends first. On: the thread starts the chip, and nobody waits for it but
@@ -252,6 +350,10 @@ IOReturn InfineonCYW43455Bluetooth::setPowerState(unsigned long state, IOService
 
 void InfineonCYW43455Bluetooth::stop(IOService *provider)
 {
+    if (_wakes) {
+        setWakeCheck(false);
+        _wakes = false;
+    }
     if (_powered) {
         PMstop();
         _powered = false;
@@ -311,7 +413,7 @@ bool InfineonCYW43455Bluetooth::serializeProperties(OSSerialize *into) const
             { "bytes that began no packet", _gate->noise() }, { "faults", _faults }, { "starts of the chip", _starts }, { "bytes in", line.received },
             { "bytes out", line.sent }, { "overruns", line.overruns }, { "framing errors", line.framingErrors }, { "breaks", line.breaks },
             { "bytes unread", _gate->waiting() }, { "bytes unread in the UART", line.receiveWaiting },
-            { "bytes seen before a sleep", _caughtIn }, { "room seen before a sleep", _caughtOut } };
+            { "sleeps with the chip on", _stayedOn }, { "wakes by a keyboard or mouse", _wokeUp }, { "bytes seen before a sleep", _caughtIn }, { "room seen before a sleep", _caughtOut } };
         IOLockUnlock(_lock);
         for (const auto &each : all) {
             OSNumber *number = OSNumber::withNumber(each.value, 64);
@@ -348,7 +450,18 @@ void InfineonCYW43455Bluetooth::work()
     }
     IOLockLock(_lock);
     while (!_stopping) {
-        if (_sleeps && _chip != Chip::asleep) { // for macOS as any other loss of the chip: it closes the port, and opens it again after the sleep
+        if (_sleeps && _chip == Chip::listening) {
+            IOLockSleep(_lock, &_state, THREAD_UNINT);
+        } else if (_chip == Chip::listening) {
+            _down = false;
+            listenNoMore();
+        } else if (_sleeps && _chip == Chip::ready && listen()) {
+            _chip = Chip::listening;
+            _stayedOn++;
+            PiDetail("the computer sleeps: the chip stays on, with %u keyboards and mice", _gate->wake().devices());
+            _down = true;
+            IOLockWakeup(_lock, &_down, false);
+        } else if (_sleeps && _chip != Chip::asleep) { // for macOS as any other loss of the chip: it closes the port, and opens it again after the sleep
             _chip = Chip::asleep;
             fault();
             refresh();
@@ -528,7 +641,8 @@ void InfineonCYW43455Bluetooth::pump()
         _receiving.pump(line, *_gate);
         return;
     }
-    if (!_receiving.pump(*_line, *_gate)) {
+    WokenLine line{ *_line, _gate->wake(), _looksIn };
+    if (!_receiving.pump(line, *_gate)) {
         fault();
     }
     if (_receiving.firstDamage()) {
@@ -566,7 +680,7 @@ bool InfineonCYW43455Bluetooth::flush()
     } else if (_model != nullptr) {
         _model->take(_out + _outGiven, _outFilled - _outGiven, _rate);
         _outGiven = _outFilled;
-    } else if (_outGiven != _outFilled) {
+    } else if (_outGiven != _outFilled && !_looksIn) { // in the sleep nothing may be sent: it goes after the wake
         _outGiven += _line->take(_out + _outGiven, uint32_t(_outFilled - _outGiven));
     }
     if (_outGiven != _outFilled) {
@@ -610,7 +724,7 @@ IOReturn InfineonCYW43455Bluetooth::acquirePort(bool sleep, void *)
     for (;;) {
         if (_stopping || _chip == Chip::off) {
             ret = kIOReturnNotReady;
-        } else if (_chip == Chip::starting || _chip == Chip::asleep || _check) {
+        } else if (_chip == Chip::starting || _chip == Chip::asleep || _chip == Chip::listening || _check) {
             ret = sleepForChange(); // whatever `sleep` says: it takes seconds, and has an end
         } else if ((_state & kAcquired) != 0) {
             ret = sleep ? sleepForChange() : kIOReturnExclusiveAccess;

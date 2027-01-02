@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include "BluetoothUse.hpp"
+#include "BluetoothWake.hpp"
 
 class BluetoothGate {
 public:
@@ -51,6 +52,9 @@ public:
     void setNow(uint64_t ms) { _now = ms; }
     BluetoothUse &use() { return _use; }
     const BluetoothUse &use() const { return _use; }
+    BluetoothWake &wake() { return _wake; }
+    /// Somebody at a keyboard or mouse whom macOS may not have heard yet: it has not read everything, and the last such packet came within the last 3 s.
+    bool personWaits(uint64_t ms) const { return waiting() != 0 && _personAt != 0 && ms + 1 - _personAt < 3000; }
 
     /// How many bytes from the chip there is room for.
     size_t room() const;
@@ -100,6 +104,8 @@ private:
     bool _answered = false;
     uint32_t _packets = 0, _commands = 0, _noise = 0;
     BluetoothUse _use;
+    BluetoothWake _wake;
+    uint64_t _personAt = 0; ///< one more than the time, so that 0 is "never"
     uint64_t _now = 0;
     uint8_t _knownChip = kKnownChip;
     Tell _tell = nullptr;

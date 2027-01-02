@@ -48,6 +48,7 @@ void BluetoothGate::reset()
     _failed = _answered = false;
     _last = 0;
     _use.reset();
+    _wake.reset();
 }
 
 bool BluetoothGate::setKnownChip(const char *text)
@@ -109,6 +110,7 @@ void BluetoothGate::fail(uint8_t code)
         _failed = true;
         _have = _length = 0;
         _use.reset();
+        _wake.reset();
         add(event, sizeof(event));
     }
 }
@@ -153,6 +155,9 @@ void BluetoothGate::look()
         _use.event(p, _length, _now);
     } else {
         _use.data(_length, _now);
+    }
+    if (_wake.came(p, _length) == BluetoothWake::Who::person) {
+        _personAt = _now + 1;
     }
     _packets++;
     if (p[0] == kEvent && p[1] == kCommandComplete && _length >= 7) {
@@ -232,6 +237,7 @@ size_t BluetoothGate::fromHost(const uint8_t *bytes, size_t length, uint8_t *out
         }
         if (_command[0] != kCommand) {
             _use.data(_hostLength, _now);
+            _wake.sent(_command, _hostLength < sizeof(_command) ? _hostLength : sizeof(_command));
         }
         if (_command[0] == kCommand) {
             const uint16_t command = uint16_t(_command[1] | _command[2] << 8);

@@ -48,6 +48,13 @@ public:
     uint32_t give(uint8_t *out, uint32_t room);
     UARTState state();
 
+    /// For the computer's sleep: the chip stays on, and the UART says nothing by itself. On: from a thread; it waits until all has been sent, half a second at most. false: it is not quiet, or the
+    /// UART's kext is older than that.
+    bool quiet(bool on);
+    /// Only while quiet, at most kLook bytes. Waits for nothing and may be called with interrupts off.
+    static constexpr uint32_t kLook = kUARTLookMost;
+    uint32_t look(uint8_t *out);
+
 private:
     static void *p(uintptr_t number) { return reinterpret_cast<void *>(number); }
     static void happened(void *self, uint32_t events);
@@ -57,7 +64,7 @@ private:
     UARTCallback _heard = nullptr;
     void *_context = nullptr;
     IOService *_uart = nullptr, *_gpio = nullptr;
-    const OSSymbol *_send = nullptr, *_receive = nullptr, *_state = nullptr; ///< made before: with them the calls do not sleep
+    const OSSymbol *_send = nullptr, *_receive = nullptr, *_state = nullptr, *_look = nullptr; ///< made before: with them the calls do not sleep
     IOLock *_lock = nullptr;    ///< for _events
     uint32_t _events = 0;       ///< that have come and not been looked at
     volatile bool _failed = false;

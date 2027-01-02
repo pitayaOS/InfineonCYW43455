@@ -132,7 +132,7 @@ After a stay on 2.4 GHz with Bluetooth on, the chip grants access points a recei
 
 **The node must have `transport-encoding` 3.** With 1, macOS's `BlueTool` looks the board up in a list, does not find it, and `bluetoothd` tries again without end. The node's name must be `bluetooth`.
 
-**The start** (`BluetoothStart`): the patch file is checked first and may only write to RAM. BT_ON low, 300 ms; BT_ON high with RTS held off, 500 ms; Reset at 115200 baud; the patches; Reset; 3,000,000 baud (0xFC18); the address (0xFC01); no sleep (0xFC27), as the Pi has no wake lines; voice over this line (0xFC1C); Reset, then everything is read back.
+**The start** (`BluetoothStart`): the patch file is checked first and may only write to RAM. BT_ON low, 300 ms; BT_ON high with RTS held off, 500 ms; Reset at 115200 baud; the patches; Reset; 3,000,000 baud (0xFC18); the address (0xFC01); no sleep of its own (0xFC27), as the Pi has no wake lines; voice over this line (0xFC1C); Reset, then everything is read back.
 
 **The gate** (`BluetoothGate`) stands between the chip and `bluetoothd`, which ends itself at anything unexpected:
 
@@ -151,7 +151,21 @@ After a stay on 2.4 GHz with Bluetooth on, the chip grants access points a recei
 
 ## Sleep
 
-Both halves lose their power, and with it firmware, connection and settings. On the way down each driver switches its half off; on the way up it starts it from nothing, as after any other loss.
+The Wi-Fi half loses its power, and with it firmware, connection and settings. On the way down the driver switches it off; on the way up it starts it from nothing, as after any other loss.
+
+**The Bluetooth half stays on and wakes the computer** (`BluetoothWake`). Before a sleep `bluetoothd` sends each keyboard and mouse HID's "suspend", keeps their links, narrows the chip's event masks and then says nothing more. The driver has the UART stop its interrupts (`bcm2712-uart-quiet`) and hooks into the kernel's `bcm2712-wake-check`, which is called every 30 ms while everything else stands still. Each time it fetches what has come (`bcm2712-uart-look`), at most 64 bytes. A full FIFO holds the chip off by RTS, so nothing is lost. All of it is kept, up to 32 KB, and goes to `bluetoothd` after the wake, in its order. `bluetoothd` opens its keyboards anew after a wake and drops what was typed until then: so the key that wakes the computer does nothing else.
+
+| What comes | The kernel is told |
+|---|---|
+| A report of a keyboard or mouse, unless it is all zeros (a key let go) or one byte of Low Energy's (a battery) | 1, a person |
+| A classic keyboard or mouse asks to connect; a known one of Low Energy is connected again | 1. But 2 for a classic one whose link was lost in the air within the last minute: it comes back with nobody at it |
+| A keyboard's Low Energy link ends; an unknown Low Energy device that macOS wanted is connected; the chip has crashed, or bytes were lost; the store is full | 2: macOS has to see to it, with the screen dark |
+| Anything else, such as a headset or a phone that comes or goes | 0 |
+| Advertising | 0, and it is thrown away |
+
+A link counts as a keyboard's or mouse's if HID's channels were opened on it, if HID's service was read from it, if the device named that class when it connected, if it was one before, or if macOS sent it "suspend" or "exit suspend". A movement of the mouse wakes as a click does: the reports cannot be told apart without the device's own description of them.
+
+If the kernel has no wake check, the UART's kext lacks the two calls, Bluetooth is off, the line does not come to rest within 200 ms, or `cywbtwake=0` is set, this half is switched off as well. The same start from nothing follows a hibernation (`IOHibernateState` is 2).
 
 The order matters: Apple's core first, then the bus, then the drivers of the UART and the pins. IOKit does not keep it by itself, since `joinPMtree()` hangs all drivers side by side below the power root. So the bus overrides `joinPMtree()` and adds the core as its power child. The core asks `isSystemHibernating()`; the answer is always yes for a sleep, so that it does not leave the chip on guard.
 

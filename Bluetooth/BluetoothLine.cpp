@@ -43,7 +43,8 @@ bool BluetoothLine::init(UARTCallback heard, void *context, bool tells)
     _send = OSSymbol::withCString(kUARTSend);
     _receive = OSSymbol::withCString(kUARTReceive);
     _state = OSSymbol::withCString(kUARTState);
-    return _lock != nullptr && _send != nullptr && _receive != nullptr && _state != nullptr;
+    _look = OSSymbol::withCString(kUARTLook);
+    return _lock != nullptr && _send != nullptr && _receive != nullptr && _state != nullptr && _look != nullptr;
 }
 
 void BluetoothLine::free()
@@ -53,6 +54,7 @@ void BluetoothLine::free()
     OSSafeReleaseNULL(_send);
     OSSafeReleaseNULL(_receive);
     OSSafeReleaseNULL(_state);
+    OSSafeReleaseNULL(_look);
     if (_lock != nullptr) {
         IOLockFree(_lock);
         _lock = nullptr;
@@ -146,6 +148,18 @@ UARTState BluetoothLine::state()
     UARTState now = {};
     _uart->callPlatformFunction(_state, false, &now, nullptr, nullptr, nullptr);
     return now;
+}
+
+bool BluetoothLine::quiet(bool on)
+{
+    return _uart->callPlatformFunction(kUARTQuiet, false, p(on), nullptr, nullptr, nullptr) == kIOReturnSuccess;
+}
+
+uint32_t BluetoothLine::look(uint8_t *out)
+{
+    uint32_t count = 0; // right also with an error
+    (void)_uart->callPlatformFunction(_look, false, out, p(kLook), &count, nullptr);
+    return count;
 }
 
 // MARK: - For BluetoothStart, on the kext's own thread

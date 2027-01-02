@@ -61,13 +61,18 @@ public:
     IOReturn dequeueData(UInt8 *buffer, UInt32 size, UInt32 *count, UInt32 min, void *refCon) override;
 
 private:
-    /// Where the chip is. Only the thread changes it, but for `off`, which who opens the port turns into `starting`. `asleep`: the computer sleeps, and the chip has no power until it wakes.
-    enum class Chip : uint8_t { starting, ready, off, asleep };
+    /// Where the chip is. Only the thread changes it, but for `off`, which who opens the port turns into `starting`. While the computer sleeps: `listening`, the chip is on and
+    /// keeps its links, and keyboards and mice wake the computer; or `asleep`, it has no power until the computer wakes.
+    enum class Chip : uint8_t { starting, ready, off, asleep, listening };
 
     bool readNode(IOService *provider);
     bool startModel(IOService *provider);
     bool publish();
     void joinPower();
+    static UInt32 wakeCheck(void *self);
+    IOReturn setWakeCheck(bool on);
+    bool listen();
+    void listenNoMore();
     static void run(void *self, wait_result_t);
     void work();
     bool startChip();
@@ -98,6 +103,9 @@ private:
     bool _sleeps;                ///< the computer does, or is about to: the thread takes the chip's power
     bool _down;                  ///< and it is off
     bool _powered;               ///< macOS changes our power, too
+    bool _wakes;                 ///< the kernel asks us in its sleep whether somebody is there (cywbtwake=0: not)
+    bool _looksIn;               ///< and the line is quiet for that. Changed only while all threads run, read by wakeCheck()
+    uint32_t _wokeUp, _stayedOn; ///< how often, for the log
     IOSerialStreamSync *_stream;
     uint8_t _address[6];         ///< the highest byte first
     OSData *_patches;
